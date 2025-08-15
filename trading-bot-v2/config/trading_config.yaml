@@ -1,0 +1,138 @@
+# trading_config.yaml - Trading bot configuration
+
+trading:
+  # Market settings
+  markets:
+    primary: "BTC/USD"
+    secondary: ["ETH/USD", "SOL/USD"]
+    
+  # Trading parameters
+  strategy:
+    signal_threshold: 0.7      # Minimum confidence for trades
+    max_positions: 3           # Maximum concurrent positions
+    position_size_pct: 10      # Position size as % of capital
+    
+  # Risk management
+  risk:
+    stop_loss_pct: 2.0        # Stop loss percentage
+    take_profit_pct: 5.0      # Take profit percentage
+    max_daily_loss_pct: 5.0   # Maximum daily loss
+    max_drawdown_pct: 15.0    # Maximum drawdown
+    
+  # Technical indicators
+  indicators:
+    sma_periods: [20, 50, 200]
+    ema_periods: [12, 26]
+    rsi_period: 14
+    macd:
+      fast: 12
+      slow: 26
+      signal: 9
+    bollinger_bands:
+      period: 20
+      std_dev: 2.0
+    atr_period: 14
+    
+  # Model settings
+  model:
+    sequence_length: 100
+    prediction_horizon: 5      # Hours ahead
+    ensemble_models: 3
+    uncertainty_threshold: 0.3
+    
+  # Data sources
+  data:
+    primary_source: "twelve_data"
+    backup_source: "yfinance"
+    update_interval: 300       # seconds
+    history_days: 730
+    
+  # Execution
+  execution:
+    order_type: "market"
+    slippage_tolerance: 0.1    # percentage
+    use_twap: true            # For large orders
+    twap_duration: 5          # minutes
+    
+  # Monitoring
+  monitoring:
+    log_level: "INFO"
+    save_trades: true
+    performance_metrics: true
+    alert_on_loss: true
+    
+# Exchanges configuration
+exchanges:
+  hyperliquid:
+    enabled: true
+    testnet: true
+    max_leverage: 3.0
+    
+  binance:
+    enabled: false
+    testnet: true
+    
+# Backtesting
+backtest:
+  start_date: "2023-01-01"
+  end_date: "2024-12-31"
+  initial_capital: 10000
+  commission: 0.001          # 0.1%
+  slippage: 0.0005          # 0.05%
+  
+# Feature engineering
+features:
+  # Price features
+  price_features:
+    - "sma_ratio"
+    - "ema_ratio"
+    - "price_position"       # Position within BB
+    
+  # Volume features
+  volume_features:
+    - "volume_sma_ratio"
+    - "obv_trend"
+    - "volume_profile"
+    
+  # Momentum features
+  momentum_features:
+    - "rsi"
+    - "macd_histogram"
+    - "stochastic"
+    - "williams_r"
+    
+  # Volatility features
+  volatility_features:
+    - "atr_ratio"
+    - "bb_width"
+    - "realized_volatility"
+    
+  # Market structure features
+  structure_features:
+    - "support_resistance"
+    - "trend_strength"
+    - "market_regime"
+    
+# Advanced features
+advanced:
+  # Smart money tracking
+  smart_money:
+    enabled: true
+    large_trade_threshold: 0.9  # percentile
+    
+  # Cross-asset analysis
+  cross_asset:
+    enabled: true
+    correlations: ["BTC/USD", "ETH/USD", "SPX"]
+    
+  # Sentiment analysis
+  sentiment:
+    enabled: true
+    sources: ["fear_greed", "social_media"]
+    weight: 0.15
+    
+  # Market regime detection
+  regime_detection:
+    enabled: true
+    lookback_period: 100
+    regime_types: ["trending", "ranging", "volatile"]

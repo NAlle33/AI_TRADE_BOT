@@ -1,0 +1,65 @@
+# production_config.yaml
+production:
+  # Load balancing över flera modeller
+  model_ensemble:
+    - path: "models/hrm_bullish_v1"
+      weight: 0.3
+      specialization: "bull_markets"
+    
+    - path: "models/hrm_bearish_v1"  
+      weight: 0.3
+      specialization: "bear_markets"
+    
+    - path: "models/hrm_neutral_v1"
+      weight: 0.4
+      specialization: "ranging_markets"
+  
+  # Redundancy
+  exchanges:
+    primary:
+      - hyperliquid
+      - binance
+    backup:
+      - bybit
+      - okx
+  
+  # Risk limits
+  risk_management:
+    max_positions: 5
+    max_position_size_pct: 20
+    max_daily_loss_pct: 5
+    max_drawdown_pct: 10
+    
+    # Circuit breakers
+    stop_trading_after_losses: 3
+    resume_after_hours: 24
+  
+  # Performance monitoring
+  monitoring:
+    metrics_interval: 60  # seconds
+    alert_thresholds:
+      sharpe_ratio_min: 1.5
+      win_rate_min: 0.55
+      daily_loss_max: 0.03
+    
+    alerts:
+      - type: "email"
+        recipients: ["trader@example.com"]
+      - type: "telegram"
+        chat_id: "123456789"
+      - type: "webhook"
+        url: "https://hooks.slack.com/..."
+  
+  # Backtesting
+  backtest:
+    period: "2_years"
+    initial_capital: 10000
+    commission: 0.001
+    slippage_model: "market_impact"
+    
+  # A/B Testing
+  ab_testing:
+    enabled: true
+    test_allocation: 0.1  # 10% av kapital för test
+    control_model: "models/hrm_v1"
+    test_model: "models/hrm_v2"
