@@ -1,0 +1,22 @@
+# Paper Trading Config (UTC-only)
+initial_capital: 10000.0
+symbol: BTCUSD
+timeframe: "4h"
+
+# Model inference settings
+use_model_inference: true
+model_configs: null  # Will use default checkpoint discovery
+
+database:
+  path: "trading-bot-v2/database/paper_trading.db"
+
+execution:
+  slippage_bps: 1.0
+  fee_bps: 2.0
+
+risk:
+  kelly_fraction: 0.1
+  max_daily_loss: 0.05
+  use_kelly: true
+  max_leverage: 2.0
+
