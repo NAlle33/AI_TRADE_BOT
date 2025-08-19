@@ -54,9 +54,11 @@ See: PAPER_TRADING_IMPLEMENTATION_PLAN.md (optimized) for the full roadmap and a
   - `--duration-minutes 490` (simulate >2 bars)
   - `--start-price 30000 --step 3.5`
   - `--start-time-utc 2024-02-01T00:00:00+00:00`
-  - `--live` (uses real Twelve Data WebSocket client)
+  - `--live` (uses real Twelve Data WebSocket client with model inference)
     - Requires `TWELVE_DATA_API_KEY` in environment
     - Optional: override WS URL via `TWELVE_DATA_WS_URL`
+    - Optional: set `TWELVE_DATA_BACKFILL_MINUTES` for pre-seeding aggregator
+    - Model inference enabled by default (set `use_model_inference: false` in config to disable)
 
 ## What’s Left (Next Iterations)
 
@@ -64,15 +66,17 @@ Note: You can pre-seed the aggregator with minute backfill via env var `TWELVE_D
 
 Aligned with PAPER_TRADING_IMPLEMENTATION_PLAN.md Phases 2–5 and beyond:
 
-1. Data and inference
-   - Twelve Data WebSocket client implemented (dataset/real_time_client.py); next: harden reconnection/backoff and monitoring
-   - Add minimal REST backfill with rate-limit aware caching on startup
-   - Integrate real-time inference (trading/real_time_inference.py) or reuse ensemble_model
+1. Data and inference ✅ COMPLETED
+   - Twelve Data WebSocket client implemented with health monitoring and backfill
+   - Real-time model inference integrated (trading/real_time_inference.py)
+   - Ensemble model integration with device detection and confidence scoring
+   - Enhanced feature engineering with sequence generation for model input
 
-2. Decisioning and risk
-   - Replace rule-based signal with model outputs
-   - Integrate `trading/advanced_risk.py` and Kelly sizing
-   - Add stop-loss/take-profit and cooldown policies
+2. Decisioning and risk ✅ COMPLETED
+   - Model-based signals implemented with rule-based fallback
+   - Advanced risk management integrated with Kelly criterion position sizing
+   - Signal processor enhanced with confidence thresholds and uncertainty filtering
+   - Risk-adjusted position sizing with portfolio-level controls
 
 3. Persistence and idempotency
    - Repositories for performance metrics usage (write paths in orchestrator)

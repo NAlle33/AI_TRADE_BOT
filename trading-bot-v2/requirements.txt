@@ -22,3 +22,14 @@ streamlit
 pytest
 pytest-asyncio
 python-dotenv
+# Additional dependencies for enhanced features
+psutil>=5.8.0
+fastapi>=0.68.0
+uvicorn>=0.15.0
+jinja2>=3.0.0
+python-multipart>=0.0.5
+# Security and performance dependencies
+slowapi>=0.1.5
+redis>=4.0.0
+cryptography>=3.4.8
+pyjwt>=2.4.0

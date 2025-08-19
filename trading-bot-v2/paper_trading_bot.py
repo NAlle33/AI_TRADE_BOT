@@ -40,8 +40,60 @@ SCHEMA_PATH = Path('trading-bot-v2/database/schema.sql')
 
 
 def load_config():
-    with open(CONFIG_PATH, 'r') as f:
-        return yaml.safe_load(f)
+    """Load and validate configuration from YAML file"""
+    try:
+        with open(CONFIG_PATH, 'r') as f:
+            config = yaml.safe_load(f)
+
+        # Validate required configuration fields
+        validate_config(config)
+        return config
+
+    except FileNotFoundError:
+        raise RuntimeError(f"Configuration file not found: {CONFIG_PATH}")
+    except yaml.YAMLError as e:
+        raise RuntimeError(f"Invalid YAML configuration: {e}")
+
+
+def validate_config(config: dict) -> None:
+    """Validate configuration structure and required fields"""
+    required_fields = {
+        'database': {'path'},
+        'symbol': str,
+        'timeframe': str,
+        'initial_capital': (int, float),
+        'risk': {'kelly_fraction'},
+        'execution': {'slippage_bps', 'fee_bps'}
+    }
+
+    for field, field_type in required_fields.items():
+        if field not in config:
+            raise ValueError(f"Missing required configuration field: {field}")
+
+        if isinstance(field_type, set):
+            # Nested configuration validation
+            if not isinstance(config[field], dict):
+                raise ValueError(f"Configuration field '{field}' must be a dictionary")
+
+            for subfield in field_type:
+                if subfield not in config[field]:
+                    raise ValueError(f"Missing required configuration field: {field}.{subfield}")
+
+        elif isinstance(field_type, tuple):
+            # Type validation for multiple allowed types
+            if not isinstance(config[field], field_type):
+                raise ValueError(f"Configuration field '{field}' must be of type {field_type}")
+
+        elif field_type == str:
+            if not isinstance(config[field], str) or not config[field].strip():
+                raise ValueError(f"Configuration field '{field}' must be a non-empty string")
+
+    # Validate specific value ranges
+    if config['risk']['kelly_fraction'] <= 0 or config['risk']['kelly_fraction'] > 1:
+        raise ValueError("kelly_fraction must be between 0 and 1")
+
+    if config['initial_capital'] <= 0:
+        raise ValueError("initial_capital must be positive")
 
 
 def ensure_schema(db_path: str):

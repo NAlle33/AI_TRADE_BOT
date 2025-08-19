@@ -1,0 +1,90 @@
+# Paper Trading Configuration Template
+# Copy this file to paper_trading_config.yaml and customize for your environment
+
+# Database configuration
+database:
+  path: "trading-bot-v2/data/paper_trading.db"
+
+# Trading symbol and timeframe
+symbol: "BTC/USD"
+timeframe: "4h"
+
+# Initial capital for paper trading
+initial_capital: 10000.0
+
+# Risk management configuration
+risk:
+  kelly_fraction: 0.25  # Kelly criterion fraction (0.0 to 1.0)
+  max_daily_loss: 0.05  # Maximum daily loss as fraction of portfolio (0.05 = 5%)
+  use_kelly: true       # Enable Kelly criterion position sizing
+  max_leverage: 2.0     # Maximum leverage allowed
+
+# Execution configuration
+execution:
+  slippage_bps: 5       # Slippage in basis points (5 = 0.05%)
+  fee_bps: 10           # Trading fees in basis points (10 = 0.10%)
+
+# Model inference configuration (optional)
+use_model_inference: true
+
+# Model configurations (optional - will use defaults if not specified)
+model_configs:
+  ensemble_weights:
+    lstm: 0.4
+    transformer: 0.3
+    cnn: 0.3
+  confidence_threshold: 0.6
+  uncertainty_threshold: 0.3
+
+# Health monitoring configuration
+health:
+  check_interval_seconds: 300  # 5 minutes
+  max_bar_age_minutes: 300     # 5 hours (4h bar + 1h buffer)
+  min_free_disk_gb: 1.0
+  max_cpu_percent: 80.0
+  max_memory_percent: 80.0
+
+# Logging configuration
+logging:
+  level: "INFO"
+  format: "json"
+  file_rotation: true
+  max_file_size_mb: 100
+  max_files: 10
+
+# Process management configuration
+process:
+  max_restarts: 5
+  restart_delay_seconds: 10
+  health_check_interval_seconds: 60
+  graceful_shutdown_timeout_seconds: 30
+
+# Data feed configuration
+data_feed:
+  # For live trading, set TWELVE_DATA_API_KEY environment variable
+  # For replay mode, these settings are used:
+  replay:
+    duration_minutes: 245  # 4h + 5min buffer
+    start_price: 50000.0
+    step: 5.0
+    start_time_utc: "2024-01-01T00:00:00+00:00"
+  
+  # WebSocket configuration for live mode
+  websocket:
+    url: "wss://ws.twelvedata.com/v1/quotes/price"
+    backfill_minutes: 120  # Pre-seed aggregator with 2 hours of data
+    reconnect_attempts: 5
+    reconnect_delay_seconds: 5
+
+# Scheduler configuration
+scheduler:
+  max_concurrent_bars: 1
+  processing_timeout_seconds: 30.0
+  enable_health_checks: true
+
+# Recovery configuration
+recovery:
+  enable_enhanced_idempotency: true
+  transaction_cleanup_days: 7
+  state_recovery_on_startup: true
+  backup_interval_hours: 24

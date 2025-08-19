@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Paper Trading Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: #f5f5f5;
+            color: #333;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 1rem 2rem;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        .header h1 {
+            font-size: 1.8rem;
+            font-weight: 600;
+        }
+
+        .header .subtitle {
+            opacity: 0.9;
+            margin-top: 0.25rem;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        .card {
+            background: white;
+            border-radius: 12px;
+            padding: 1.5rem;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            border: 1px solid #e1e5e9;
+        }
+
+        .card h3 {
+            color: #2d3748;
+            margin-bottom: 1rem;
+            font-size: 1.1rem;
+            font-weight: 600;
+        }
+
+        .status-indicator {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.25rem 0.75rem;
+            border-radius: 20px;
+            font-size: 0.875rem;
+            font-weight: 500;
+        }
+
+        .status-healthy {
+            background-color: #d4edda;
+            color: #155724;
+        }
+
+        .status-warning {
+            background-color: #fff3cd;
+            color: #856404;
+        }
+
+        .status-unhealthy {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+
+        .metric {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.75rem 0;
+            border-bottom: 1px solid #f1f3f4;
+        }
+
+        .metric:last-child {
+            border-bottom: none;
+        }
+
+        .metric-label {
+            color: #6b7280;
+            font-size: 0.875rem;
+        }
+
+        .metric-value {
+            font-weight: 600;
+            color: #1f2937;
+        }
+
+        .metric-positive {
+            color: #059669;
+        }
+
+        .metric-negative {
+            color: #dc2626;
+        }
+
+        .chart-container {
+            position: relative;
+            height: 300px;
+            margin-top: 1rem;
+        }
+
+        .trades-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 1rem;
+        }
+
+        .trades-table th,
+        .trades-table td {
+            padding: 0.75rem;
+            text-align: left;
+            border-bottom: 1px solid #e5e7eb;
+            font-size: 0.875rem;
+        }
+
+        .trades-table th {
+            background-color: #f9fafb;
+            font-weight: 600;
+            color: #374151;
+        }
+
+        .trade-buy {
+            color: #059669;
+            font-weight: 500;
+        }
+
+        .trade-sell {
+            color: #dc2626;
+            font-weight: 500;
+        }
+
+        .loading {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100px;
+            color: #6b7280;
+        }
+
+        .connection-status {
+            position: fixed;
+            top: 1rem;
+            right: 1rem;
+            padding: 0.5rem 1rem;
+            border-radius: 6px;
+            font-size: 0.875rem;
+            font-weight: 500;
+            z-index: 1000;
+        }
+
+        .connected {
+            background-color: #d4edda;
+            color: #155724;
+        }
+
+        .disconnected {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                padding: 1rem;
+            }
+            
+            .grid {
+                grid-template-columns: 1fr;
+            }
+            
+            .header {
+                padding: 1rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="connection-status" id="connectionStatus">Connecting...</div>
+    
+    <header class="header">
+        <h1>Paper Trading Dashboard</h1>
+        <div class="subtitle">Real-time monitoring and analytics</div>
+    </header>
+
+    <div class="container">
+        <!-- System Status -->
+        <div class="grid">
+            <div class="card">
+                <h3>System Health</h3>
+                <div id="systemHealth" class="loading">Loading...</div>
+            </div>
+
+            <div class="card">
+                <h3>Portfolio Summary</h3>
+                <div id="portfolioSummary" class="loading">Loading...</div>
+            </div>
+
+            <div class="card">
+                <h3>Performance Metrics</h3>
+                <div id="performanceMetrics" class="loading">Loading...</div>
+            </div>
+        </div>
+
+        <!-- Charts -->
+        <div class="grid">
+            <div class="card">
+                <h3>Portfolio Value</h3>
+                <div class="chart-container">
+                    <canvas id="portfolioChart"></canvas>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>Trade Statistics</h3>
+                <div id="tradeStats" class="loading">Loading...</div>
+            </div>
+        </div>
+
+        <!-- Recent Trades -->
+        <div class="card">
+            <h3>Recent Trades</h3>
+            <div id="recentTrades" class="loading">Loading...</div>
+        </div>
+
+        <!-- Current Positions -->
+        <div class="card">
+            <h3>Current Positions</h3>
+            <div id="currentPositions" class="loading">Loading...</div>
+        </div>
+    </div>
+
+    <script>
+        class Dashboard {
+            constructor() {
+                this.ws = null;
+                this.charts = {};
+                this.reconnectAttempts = 0;
+                this.maxReconnectAttempts = 5;
+                
+                this.init();
+            }
+
+            async init() {
+                await this.loadInitialData();
+                this.setupWebSocket();
+                this.setupCharts();
+                
+                // Refresh data every 30 seconds as fallback
+                setInterval(() => this.loadInitialData(), 30000);
+            }
+
+            async loadInitialData() {
+                try {
+                    const [health, performance, trades, positions] = await Promise.all([
+                        fetch('/api/health').then(r => r.json()),
+                        fetch('/api/performance?hours=24').then(r => r.json()),
+                        fetch('/api/trades?limit=20').then(r => r.json()),
+                        fetch('/api/positions').then(r => r.json())
+                    ]);
+
+                    this.updateSystemHealth(health);
+                    this.updatePerformanceData(performance);
+                    this.updateRecentTrades(trades);
+                    this.updateCurrentPositions(positions);
+                    
+                } catch (error) {
+                    console.error('Error loading data:', error);
+                }
+            }
+
+            setupWebSocket() {
+                const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                const wsUrl = `${protocol}//${window.location.host}/ws`;
+                
+                this.ws = new WebSocket(wsUrl);
+                
+                this.ws.onopen = () => {
+                    console.log('WebSocket connected');
+                    this.updateConnectionStatus(true);
+                    this.reconnectAttempts = 0;
+                };
+                
+                this.ws.onmessage = (event) => {
+                    const message = JSON.parse(event.data);
+                    this.handleWebSocketMessage(message);
+                };
+                
+                this.ws.onclose = () => {
+                    console.log('WebSocket disconnected');
+                    this.updateConnectionStatus(false);
+                    this.attemptReconnect();
+                };
+                
+                this.ws.onerror = (error) => {
+                    console.error('WebSocket error:', error);
+                };
+            }
+
+            attemptReconnect() {
+                if (this.reconnectAttempts < this.maxReconnectAttempts) {
+                    this.reconnectAttempts++;
+                    setTimeout(() => {
+                        console.log(`Reconnection attempt ${this.reconnectAttempts}`);
+                        this.setupWebSocket();
+                    }, 5000 * this.reconnectAttempts);
+                }
+            }
+
+            handleWebSocketMessage(message) {
+                if (message.type === 'status_update') {
+                    this.updateSystemHealth(message.data);
+                }
+            }
+
+            updateConnectionStatus(connected) {
+                const status = document.getElementById('connectionStatus');
+                if (connected) {
+                    status.textContent = 'Connected';
+                    status.className = 'connection-status connected';
+                } else {
+                    status.textContent = 'Disconnected';
+                    status.className = 'connection-status disconnected';
+                }
+            }
+
+            updateSystemHealth(health) {
+                const container = document.getElementById('systemHealth');
+                const status = health.overall_status || 'unknown';
+                
+                let statusClass = 'status-unhealthy';
+                if (status === 'healthy') statusClass = 'status-healthy';
+                else if (status === 'warning') statusClass = 'status-warning';
+                
+                container.innerHTML = `
+                    <div class="metric">
+                        <span class="metric-label">Overall Status</span>
+                        <span class="status-indicator ${statusClass}">${status.toUpperCase()}</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Database</span>
+                        <span class="metric-value">${health.database?.status || 'Unknown'}</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">System</span>
+                        <span class="metric-value">${health.system?.status || 'Unknown'}</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Data Freshness</span>
+                        <span class="metric-value">${health.data_freshness?.status || 'Unknown'}</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Last Updated</span>
+                        <span class="metric-value">${new Date(health.timestamp).toLocaleTimeString()}</span>
+                    </div>
+                `;
+            }
+
+            updatePerformanceData(performance) {
+                // Update portfolio summary
+                const portfolioContainer = document.getElementById('portfolioSummary');
+                const latest = performance.portfolio_history[performance.portfolio_history.length - 1];
+                
+                if (latest) {
+                    portfolioContainer.innerHTML = `
+                        <div class="metric">
+                            <span class="metric-label">Total Value</span>
+                            <span class="metric-value">$${latest.total_value.toFixed(2)}</span>
+                        </div>
+                        <div class="metric">
+                            <span class="metric-label">Cash</span>
+                            <span class="metric-value">$${latest.cash.toFixed(2)}</span>
+                        </div>
+                        <div class="metric">
+                            <span class="metric-label">Unrealized P&L</span>
+                            <span class="metric-value ${latest.unrealized_pnl >= 0 ? 'metric-positive' : 'metric-negative'}">
+                                $${latest.unrealized_pnl.toFixed(2)}
+                            </span>
+                        </div>
+                        <div class="metric">
+                            <span class="metric-label">Exposure</span>
+                            <span class="metric-value">$${latest.exposure.toFixed(2)}</span>
+                        </div>
+                    `;
+                }
+
+                // Update performance metrics
+                const metricsContainer = document.getElementById('performanceMetrics');
+                const metrics = performance.current_metrics;
+                
+                metricsContainer.innerHTML = `
+                    <div class="metric">
+                        <span class="metric-label">Total Return</span>
+                        <span class="metric-value ${metrics.total_return >= 0 ? 'metric-positive' : 'metric-negative'}">
+                            ${(metrics.total_return * 100).toFixed(2)}%
+                        </span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Sharpe Ratio</span>
+                        <span class="metric-value">${metrics.sharpe_ratio.toFixed(3)}</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Max Drawdown</span>
+                        <span class="metric-value metric-negative">${(metrics.max_drawdown * 100).toFixed(2)}%</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">VaR (95%)</span>
+                        <span class="metric-value">$${metrics.var_95.toFixed(2)}</span>
+                    </div>
+                `;
+
+                // Update trade statistics
+                const statsContainer = document.getElementById('tradeStats');
+                const stats = performance.trade_statistics;
+                
+                statsContainer.innerHTML = `
+                    <div class="metric">
+                        <span class="metric-label">Total Trades</span>
+                        <span class="metric-value">${stats.total_trades}</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Win Rate</span>
+                        <span class="metric-value">${stats.win_rate.toFixed(1)}%</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Winning Trades</span>
+                        <span class="metric-value metric-positive">${stats.winning_trades}</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Losing Trades</span>
+                        <span class="metric-value metric-negative">${stats.losing_trades}</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Total P&L</span>
+                        <span class="metric-value ${stats.total_pnl >= 0 ? 'metric-positive' : 'metric-negative'}">
+                            $${stats.total_pnl.toFixed(2)}
+                        </span>
+                    </div>
+                `;
+
+                // Update portfolio chart
+                this.updatePortfolioChart(performance.portfolio_history);
+            }
+
+            updateRecentTrades(trades) {
+                const container = document.getElementById('recentTrades');
+                
+                if (trades.length === 0) {
+                    container.innerHTML = '<p>No recent trades</p>';
+                    return;
+                }
+
+                const tableHTML = `
+                    <table class="trades-table">
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>Symbol</th>
+                                <th>Side</th>
+                                <th>Quantity</th>
+                                <th>Price</th>
+                                <th>Signal</th>
+                                <th>Confidence</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${trades.map(trade => `
+                                <tr>
+                                    <td>${new Date(trade.timestamp).toLocaleString()}</td>
+                                    <td>${trade.symbol}</td>
+                                    <td class="${trade.side.toLowerCase() === 'buy' ? 'trade-buy' : 'trade-sell'}">
+                                        ${trade.side}
+                                    </td>
+                                    <td>${trade.quantity.toFixed(4)}</td>
+                                    <td>$${trade.price.toFixed(2)}</td>
+                                    <td>${trade.signal_type}</td>
+                                    <td>${(trade.confidence * 100).toFixed(1)}%</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                `;
+                
+                container.innerHTML = tableHTML;
+            }
+
+            updateCurrentPositions(positions) {
+                const container = document.getElementById('currentPositions');
+                
+                if (positions.length === 0) {
+                    container.innerHTML = '<p>No current positions</p>';
+                    return;
+                }
+
+                const tableHTML = `
+                    <table class="trades-table">
+                        <thead>
+                            <tr>
+                                <th>Symbol</th>
+                                <th>Quantity</th>
+                                <th>Avg Price</th>
+                                <th>Market Value</th>
+                                <th>Updated</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${positions.map(pos => `
+                                <tr>
+                                    <td>${pos.symbol}</td>
+                                    <td>${pos.quantity.toFixed(4)}</td>
+                                    <td>$${pos.avg_price.toFixed(2)}</td>
+                                    <td>$${(pos.quantity * pos.avg_price).toFixed(2)}</td>
+                                    <td>${new Date(pos.updated_at).toLocaleString()}</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                `;
+                
+                container.innerHTML = tableHTML;
+            }
+
+            setupCharts() {
+                const ctx = document.getElementById('portfolioChart').getContext('2d');
+                this.charts.portfolio = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: [],
+                        datasets: [{
+                            label: 'Portfolio Value',
+                            data: [],
+                            borderColor: '#667eea',
+                            backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                            tension: 0.4,
+                            fill: true
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            y: {
+                                beginAtZero: false,
+                                ticks: {
+                                    callback: function(value) {
+                                        return '$' + value.toFixed(0);
+                                    }
+                                }
+                            }
+                        },
+                        plugins: {
+                            legend: {
+                                display: false
+                            }
+                        }
+                    }
+                });
+            }
+
+            updatePortfolioChart(portfolioHistory) {
+                if (!this.charts.portfolio || portfolioHistory.length === 0) return;
+
+                const labels = portfolioHistory.map(p => new Date(p.timestamp).toLocaleDateString());
+                const data = portfolioHistory.map(p => p.total_value);
+
+                this.charts.portfolio.data.labels = labels;
+                this.charts.portfolio.data.datasets[0].data = data;
+                this.charts.portfolio.update();
+            }
+        }
+
+        // Initialize dashboard when page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            new Dashboard();
+        });
+    </script>
+</body>
+</html>

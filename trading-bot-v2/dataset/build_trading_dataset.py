@@ -11,6 +11,7 @@ import hashlib
 import pickle
 import time
 from dotenv import load_dotenv
+from typing import Dict, Any, List, Optional
 
 # Add parent directory to path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -352,12 +353,175 @@ class TradingDatasetBuilder:
         self.save_dataset(sequences, labels, feature_names)
         
         print("\n🎉 Dataset building complete!")
-        
+
+    def build_realtime_dataset(self, duration_minutes: int = 60, merge_with_historical: bool = True):
+        """
+        Build dataset using real-time data ingestion.
+
+        Args:
+            duration_minutes: How long to collect real-time data
+            merge_with_historical: Whether to merge with existing historical data
+        """
+        print(f"🔄 Starting real-time dataset building for {duration_minutes} minutes...")
+
+        try:
+            # Import real-time components
+            from real_time_client import RealTimeClient
+            from bar_aggregator import BarAggregator
+
+            # Initialize real-time client
+            if not self.api_key:
+                print("❌ API key required for real-time data collection")
+                return
+
+            client = RealTimeClient(api_key=self.api_key)
+            aggregator = BarAggregator(timeframe="4h")
+
+            # Subscribe to symbols
+            symbols = ["BTC/USD", "ETH/USD", "SOL/USD"]
+            client.subscribe(symbols)
+
+            print(f"📡 Collecting real-time data for {symbols}...")
+
+            # Collect real-time bars
+            realtime_bars = []
+            start_time = datetime.now()
+
+            try:
+                events = client.stream()
+                for bar in aggregator.process(events):
+                    realtime_bars.append(bar)
+                    print(f"📊 Collected bar: {bar['symbol']} at {bar['end_time_utc']}")
+
+                    # Check if duration exceeded
+                    if (datetime.now() - start_time).total_seconds() > duration_minutes * 60:
+                        break
+
+            except KeyboardInterrupt:
+                print("\n⏹️ Real-time collection stopped by user")
+
+            if not realtime_bars:
+                print("⚠️ No real-time bars collected")
+                return
+
+            print(f"✅ Collected {len(realtime_bars)} real-time bars")
+
+            # Convert to DataFrame for processing
+            realtime_df = pd.DataFrame(realtime_bars)
+            realtime_df['datetime'] = pd.to_datetime(realtime_df['end_time_utc'])
+            realtime_df.set_index('datetime', inplace=True)
+
+            # Merge with historical data if requested
+            if merge_with_historical:
+                print("🔄 Merging with historical data...")
+                historical_data = self._load_historical_data(symbols)
+
+                if historical_data is not None:
+                    # Merge datasets, prioritizing real-time data for overlaps
+                    merged_data = self._merge_datasets(historical_data, realtime_df)
+                    print(f"✅ Merged dataset contains {len(merged_data)} total bars")
+                else:
+                    merged_data = realtime_df
+                    print("⚠️ No historical data found, using only real-time data")
+            else:
+                merged_data = realtime_df
+
+            # Process and save the dataset
+            self._process_and_save_realtime_dataset(merged_data)
+
+        except ImportError as e:
+            print(f"❌ Real-time components not available: {e}")
+            print("💡 Make sure you're running from the trading-bot-v2 directory")
+        except Exception as e:
+            print(f"❌ Error in real-time dataset building: {e}")
+
+    def _load_historical_data(self, symbols: List[str]) -> Optional[pd.DataFrame]:
+        """Load existing historical data for merging."""
+        try:
+            # Look for existing cached data
+            historical_dfs = []
+
+            for symbol in symbols:
+                cache_files = [f for f in os.listdir(self.cache_dir)
+                             if f.startswith(symbol.replace("/", "_")) and f.endswith('.pkl')]
+
+                if cache_files:
+                    # Load the most recent cache file
+                    latest_file = max(cache_files, key=lambda x: os.path.getctime(os.path.join(self.cache_dir, x)))
+                    cache_path = os.path.join(self.cache_dir, latest_file)
+
+                    with open(cache_path, 'rb') as f:
+                        data = pickle.load(f)
+                        if isinstance(data, pd.DataFrame) and not data.empty:
+                            data['symbol'] = symbol.replace("/", "")
+                            historical_dfs.append(data)
+
+            if historical_dfs:
+                return pd.concat(historical_dfs, ignore_index=True)
+            return None
+
+        except Exception as e:
+            print(f"⚠️ Could not load historical data: {e}")
+            return None
+
+    def _merge_datasets(self, historical_df: pd.DataFrame, realtime_df: pd.DataFrame) -> pd.DataFrame:
+        """Merge historical and real-time datasets, handling overlaps."""
+        try:
+            # Ensure both have datetime index
+            if 'datetime' not in historical_df.columns:
+                historical_df.reset_index(inplace=True)
+            if not isinstance(historical_df.index, pd.DatetimeIndex):
+                historical_df['datetime'] = pd.to_datetime(historical_df['datetime'])
+                historical_df.set_index('datetime', inplace=True)
+
+            # Find overlap period
+            hist_end = historical_df.index.max()
+            realtime_start = realtime_df.index.min()
+
+            if hist_end >= realtime_start:
+                # Remove overlapping historical data (real-time takes precedence)
+                historical_df = historical_df[historical_df.index < realtime_start]
+                print(f"🔄 Removed {(hist_end - realtime_start).total_seconds() / 3600:.1f} hours of overlapping historical data")
+
+            # Combine datasets
+            merged_df = pd.concat([historical_df, realtime_df])
+            merged_df.sort_index(inplace=True)
+
+            return merged_df
+
+        except Exception as e:
+            print(f"⚠️ Error merging datasets: {e}")
+            return realtime_df
+
+    def _process_and_save_realtime_dataset(self, data: pd.DataFrame):
+        """Process and save the real-time enhanced dataset."""
+        try:
+            # Add timestamp to filename
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            output_file = f"realtime_dataset_{timestamp}.pkl"
+            output_path = os.path.join(self.cache_dir, output_file)
+
+            # Save the processed dataset
+            with open(output_path, 'wb') as f:
+                pickle.dump(data, f)
+
+            print(f"💾 Real-time dataset saved to: {output_path}")
+            print(f"📊 Dataset contains {len(data)} bars from {data.index.min()} to {data.index.max()}")
+
+            # Also save as CSV for easy inspection
+            csv_path = output_path.replace('.pkl', '.csv')
+            data.to_csv(csv_path)
+            print(f"📄 CSV export saved to: {csv_path}")
+
+        except Exception as e:
+            print(f"❌ Error saving real-time dataset: {e}")
+
+
 if __name__ == "__main__":
     import argparse
     
     parser = argparse.ArgumentParser(description='Build trading dataset with caching')
-    parser.add_argument('--force-refresh', action='store_true', 
+    parser.add_argument('--force-refresh', action='store_true',
                        help='Force refresh data from API (ignore cache)')
     parser.add_argument('--clear-cache', action='store_true',
                        help='Clear all cached data')
@@ -365,6 +529,12 @@ if __name__ == "__main__":
                        help='List cached files')
     parser.add_argument('--no-cache', action='store_true',
                        help='Disable caching for this run')
+    parser.add_argument('--real-time', action='store_true',
+                       help='Use real-time data ingestion mode')
+    parser.add_argument('--duration-minutes', type=int, default=60,
+                       help='Duration for real-time data collection (default: 60)')
+    parser.add_argument('--no-merge', action='store_true',
+                       help='Do not merge with historical data (real-time only)')
     
     args = parser.parse_args()
     
@@ -380,4 +550,10 @@ if __name__ == "__main__":
         builder.list_cache()
         
     if not (args.clear_cache or args.list_cache):
-        builder.build_multi_asset_dataset(force_refresh=args.force_refresh)
+        if args.real_time:
+            builder.build_realtime_dataset(
+                duration_minutes=args.duration_minutes,
+                merge_with_historical=not args.no_merge
+            )
+        else:
+            builder.build_multi_asset_dataset(force_refresh=args.force_refresh)

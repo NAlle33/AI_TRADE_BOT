@@ -1,0 +1,241 @@
+# Production Configuration Template for Paper Trading System
+# Copy this file to production_config.yaml and customize for your environment
+
+# Environment Configuration
+environment: production  # development, staging, production
+
+# Database Configuration
+database:
+  path: "database/paper_trading.db"
+  connection_pool_size: 20
+  connection_timeout: 30
+  enable_encryption: true
+  backup_enabled: true
+  backup_interval_hours: 6
+  backup_retention_days: 30
+
+# Security Configuration
+security:
+  enable_auth: true
+  api_key: "${DASHBOARD_API_KEY}"  # Set via environment variable
+  jwt_secret: "${JWT_SECRET}"      # Set via environment variable
+  allowed_origins:
+    - "https://your-dashboard-domain.com"
+    - "https://your-backup-domain.com"
+  trusted_hosts:
+    - "your-dashboard-domain.com"
+    - "your-backup-domain.com"
+    - "localhost"
+  max_websocket_connections: 10
+  rate_limit_per_minute: 30
+  session_timeout_hours: 24
+
+# Trading Configuration
+trading:
+  initial_capital: 10000.0
+  symbol: "BTCUSD"
+  timeframe: "4h"
+  
+  # Risk Management
+  risk:
+    kelly_fraction: 0.25
+    max_daily_loss: 0.05
+    use_kelly: true
+    max_leverage: 2.0
+    position_sizing: "kelly_criterion"
+    stop_loss: "dynamic_atr"
+    take_profit: "volatility_based"
+    max_position: 0.1
+  
+  # Model Configuration
+  use_model_inference: true
+  model_configs:
+    - path: "models/hrm_bullish_v1"
+      weight: 0.3
+      specialization: "bull_markets"
+    - path: "models/hrm_bearish_v1"
+      weight: 0.3
+      specialization: "bear_markets"
+    - path: "models/hrm_neutral_v1"
+      weight: 0.4
+      specialization: "ranging_markets"
+
+# Data Configuration
+data:
+  api_key: "${TWELVE_DATA_API_KEY}"  # Set via environment variable
+  websocket_url: "wss://ws.twelvedata.com/v1/quotes/price"
+  backfill_minutes: 120
+  cache_enabled: true
+  cache_ttl_hours: 24
+  
+  # Real-time Configuration
+  real_time:
+    enable_websocket: true
+    reconnect_attempts: 5
+    reconnect_delay: 5
+    heartbeat_interval: 30
+    connection_timeout: 10
+
+# Monitoring Configuration
+monitoring:
+  log_level: "INFO"
+  enable_metrics: true
+  metrics_port: 9090
+  health_check_interval: 300
+  alert_webhook_url: "${ALERT_WEBHOOK_URL}"  # Set via environment variable
+  enable_audit_logging: true
+  
+  # Performance Monitoring
+  performance:
+    retention_hours: 24
+    collection_interval: 30
+    memory_threshold_mb: 1000
+    cpu_threshold_percent: 80
+    disk_threshold_percent: 90
+  
+  # Alerting Thresholds
+  alerts:
+    high_cpu_threshold: 80.0
+    high_memory_threshold: 80.0
+    low_disk_space_gb: 10.0
+    max_database_errors: 5
+    max_trading_errors: 3
+    alert_cooldown_minutes: 5
+
+# Dashboard Configuration
+dashboard:
+  host: "0.0.0.0"
+  port: 8000
+  enable_ssl: true
+  ssl_cert_path: "/path/to/ssl/cert.pem"
+  ssl_key_path: "/path/to/ssl/key.pem"
+  static_files_path: "dashboard/static"
+  
+  # API Configuration
+  api:
+    enable_docs: false  # Disable in production
+    enable_cors: true
+    cors_origins: "${ALLOWED_ORIGINS}"
+    request_timeout: 30
+    max_request_size: 1048576  # 1MB
+
+# Logging Configuration
+logging:
+  level: "INFO"
+  format: "json"  # json or text
+  file_path: "logs/paper_trading.log"
+  max_file_size_mb: 100
+  backup_count: 10
+  enable_rotation: true
+  
+  # Log Destinations
+  destinations:
+    - type: "file"
+      path: "logs/paper_trading.log"
+    - type: "console"
+      enabled: true
+    - type: "syslog"
+      enabled: false
+      host: "localhost"
+      port: 514
+
+# Health Check Configuration
+health:
+  enabled: true
+  interval_seconds: 300
+  timeout_seconds: 30
+  
+  # Health Check Endpoints
+  endpoints:
+    - name: "database"
+      enabled: true
+      timeout: 10
+    - name: "api_connectivity"
+      enabled: true
+      timeout: 15
+    - name: "disk_space"
+      enabled: true
+      min_free_gb: 5.0
+    - name: "memory_usage"
+      enabled: true
+      max_percent: 85.0
+    - name: "cpu_usage"
+      enabled: true
+      max_percent: 85.0
+
+# Backup Configuration
+backup:
+  enabled: true
+  interval_hours: 6
+  retention_days: 30
+  compression: true
+  encryption: true
+  
+  # Backup Destinations
+  destinations:
+    - type: "local"
+      path: "backups/"
+    - type: "s3"
+      enabled: false
+      bucket: "your-backup-bucket"
+      region: "us-east-1"
+      access_key: "${AWS_ACCESS_KEY_ID}"
+      secret_key: "${AWS_SECRET_ACCESS_KEY}"
+
+# Performance Tuning
+performance:
+  # Database Optimization
+  database:
+    wal_mode: true
+    cache_size_mb: 64
+    mmap_size_mb: 256
+    synchronous: "NORMAL"
+    temp_store: "MEMORY"
+  
+  # Memory Management
+  memory:
+    max_heap_size_mb: 2048
+    gc_threshold: 0.8
+    enable_profiling: false
+  
+  # Threading
+  threading:
+    max_workers: 4
+    scheduler_threads: 2
+    io_threads: 2
+
+# Development Overrides (only used when environment != production)
+development:
+  security:
+    enable_auth: false
+    allowed_origins: ["*"]
+  monitoring:
+    log_level: "DEBUG"
+    enable_metrics: false
+  dashboard:
+    enable_docs: true
+    enable_ssl: false
+
+# Staging Overrides (only used when environment == staging)
+staging:
+  security:
+    enable_auth: true
+    allowed_origins: ["https://staging-dashboard.com"]
+  monitoring:
+    log_level: "DEBUG"
+    enable_metrics: true
+  database:
+    backup_interval_hours: 12
+
+# Environment Variables Required for Production
+# Set these in your deployment environment:
+#
+# DASHBOARD_API_KEY=your-secure-api-key-here
+# JWT_SECRET=your-jwt-secret-here
+# TWELVE_DATA_API_KEY=your-twelve-data-api-key
+# ALERT_WEBHOOK_URL=https://your-alert-webhook-url
+# ALLOWED_ORIGINS=https://your-dashboard-domain.com
+# TRUSTED_HOSTS=your-dashboard-domain.com,localhost
+# AWS_ACCESS_KEY_ID=your-aws-access-key (if using S3 backup)
+# AWS_SECRET_ACCESS_KEY=your-aws-secret-key (if using S3 backup)
+# ENCRYPTION_KEY=your-encryption-key-for-secrets
