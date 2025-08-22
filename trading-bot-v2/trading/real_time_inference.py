@@ -104,13 +104,13 @@ class RealTimeInference:
     def update_features(self, bar: Dict[str, Any]) -> None:
         """Update feature cache with new bar data."""
         try:
-            # Extract basic OHLCV features
+            # Extract basic OHLCV features with None checking
             features = {
-                "open": float(bar["open"]),
-                "high": float(bar["high"]),
-                "low": float(bar["low"]),
-                "close": float(bar["close"]),
-                "volume": float(bar.get("volume", 0.0)),
+                "open": float(bar["open"]) if bar.get("open") is not None else 0.0,
+                "high": float(bar["high"]) if bar.get("high") is not None else 0.0,
+                "low": float(bar["low"]) if bar.get("low") is not None else 0.0,
+                "close": float(bar["close"]) if bar.get("close") is not None else 0.0,
+                "volume": float(bar.get("volume", 0.0)) if bar.get("volume") is not None else 0.0,
                 "timestamp": bar.get("end_time_utc", datetime.now(timezone.utc))
             }
             

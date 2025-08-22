@@ -79,26 +79,26 @@ class HealthMonitorCLI:
             'results': results
         }
 
-    def _print_text_output(self, results: Dict, overall_status: HealthStatus) -> None:
+    def _print_text_output(self, results: Dict, overall_status: str) -> None:
         """Print detailed text output"""
         report = self.health_checker.format_health_report(results)
         print(report)
-        
+
         # Exit code based on status
-        if overall_status == HealthStatus.CRITICAL:
+        if overall_status == "critical":
             print("\n❌ CRITICAL issues detected!")
             exit(2)
-        elif overall_status == HealthStatus.WARNING:
+        elif overall_status == "warning":
             print("\n⚠️  WARNING issues detected!")
             exit(1)
         else:
             print("\n✅ All systems healthy!")
             exit(0)
 
-    def _print_json_output(self, results: Dict, overall_status: HealthStatus) -> None:
+    def _print_json_output(self, results: Dict, overall_status: str) -> None:
         """Print JSON output for programmatic consumption"""
         output = {
-            'overall_status': overall_status.value,
+            'overall_status': overall_status,  # overall_status is already a string
             'timestamp': results[list(results.keys())[0]].timestamp.isoformat(),
             'checks': {}
         }
@@ -113,19 +113,19 @@ class HealthMonitorCLI:
         
         print(json.dumps(output, indent=2))
 
-    def _print_summary_output(self, results: Dict, overall_status: HealthStatus) -> None:
+    def _print_summary_output(self, results: Dict, overall_status: str) -> None:
         """Print concise summary output"""
         status_icons = {
-            HealthStatus.HEALTHY: "✅",
-            HealthStatus.WARNING: "⚠️",
-            HealthStatus.CRITICAL: "❌",
-            HealthStatus.UNKNOWN: "❓"
+            "healthy": "✅",
+            "warning": "⚠️",
+            "critical": "❌",
+            "unknown": "❓"
         }
-        
-        print(f"Overall: {status_icons.get(overall_status, '❓')} {overall_status.value.upper()}")
-        
+
+        print(f"Overall: {status_icons.get(overall_status, '❓')} {overall_status.upper()}")
+
         for check_name, result in results.items():
-            icon = status_icons.get(result.status, '❓')
+            icon = status_icons.get(result.status.value, '❓')
             print(f"{icon} {check_name}: {result.message}")
 
     def watch_health(self, interval_seconds: int = 30) -> None:

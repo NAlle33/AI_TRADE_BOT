@@ -101,3 +101,38 @@ CREATE TABLE IF NOT EXISTS executions (
   UNIQUE(symbol, timeframe, bar_end_time_utc)
 );
 
+-- Alert history for dashboard and analytics
+CREATE TABLE IF NOT EXISTS alert_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  alert_type TEXT NOT NULL, -- signal, performance, error, system
+  priority TEXT NOT NULL,   -- low, medium, high, critical
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  details_json TEXT,        -- JSON serialized details
+  correlation_id TEXT,
+  timestamp_utc TEXT NOT NULL,
+  sent_via_email BOOLEAN DEFAULT 0,
+  sent_via_sms BOOLEAN DEFAULT 0,
+  delivery_status TEXT DEFAULT 'pending', -- pending, sent, failed, partial
+  created_at_utc TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_alert_history_type ON alert_history(alert_type);
+CREATE INDEX IF NOT EXISTS idx_alert_history_priority ON alert_history(priority);
+CREATE INDEX IF NOT EXISTS idx_alert_history_timestamp ON alert_history(timestamp_utc);
+CREATE INDEX IF NOT EXISTS idx_alert_history_correlation ON alert_history(correlation_id);
+
+-- Alert statistics for analytics
+CREATE TABLE IF NOT EXISTS alert_statistics (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date_utc TEXT NOT NULL,   -- YYYY-MM-DD format
+  alert_type TEXT NOT NULL,
+  priority TEXT NOT NULL,
+  count INTEGER DEFAULT 0,
+  delivery_success_rate REAL DEFAULT 0.0,
+  avg_response_time_ms INTEGER DEFAULT 0,
+  created_at_utc TEXT NOT NULL,
+  UNIQUE(date_utc, alert_type, priority)
+);
+CREATE INDEX IF NOT EXISTS idx_alert_stats_date ON alert_statistics(date_utc);
+CREATE INDEX IF NOT EXISTS idx_alert_stats_type ON alert_statistics(alert_type);
+

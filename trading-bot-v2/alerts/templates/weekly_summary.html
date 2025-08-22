@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Weekly Performance Summary</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 700px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background-color: white;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+        }
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+        .header h1 {
+            margin: 0;
+            font-size: 28px;
+            font-weight: 300;
+        }
+        .content {
+            padding: 30px;
+        }
+        .summary-card {
+            background: linear-gradient(135deg, {% if total_pnl >= 0 %}#d4edda{% else %}#f8d7da{% endif %} 0%, {% if total_pnl >= 0 %}#c3e6cb{% else %}#f5c6cb{% endif %} 100%);
+            border-radius: 8px;
+            padding: 25px;
+            margin: 20px 0;
+            text-align: center;
+            border: 1px solid {% if total_pnl >= 0 %}#c3e6cb{% else %}#f5c6cb{% endif %};
+        }
+        .pnl-amount {
+            font-size: 36px;
+            font-weight: bold;
+            color: {% if total_pnl >= 0 %}#155724{% else %}#721c24{% endif %};
+            margin-bottom: 10px;
+        }
+        .pnl-label {
+            font-size: 18px;
+            color: {% if total_pnl >= 0 %}#155724{% else %}#721c24{% endif %};
+            margin-bottom: 5px;
+        }
+        .return-percentage {
+            font-size: 20px;
+            font-weight: bold;
+            color: {% if total_return >= 0 %}#28a745{% else %}#dc3545{% endif %};
+        }
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin: 30px 0;
+        }
+        .metric-card {
+            background-color: #f8f9fa;
+            border-radius: 8px;
+            padding: 20px;
+            text-align: center;
+            border: 1px solid #dee2e6;
+        }
+        .metric-title {
+            font-size: 14px;
+            color: #6c757d;
+            text-transform: uppercase;
+            margin-bottom: 10px;
+            font-weight: 600;
+        }
+        .metric-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #495057;
+        }
+        .metric-subtitle {
+            font-size: 12px;
+            color: #6c757d;
+            margin-top: 5px;
+        }
+        .weekly-highlights {
+            background-color: #f8f9fa;
+            border-radius: 8px;
+            padding: 25px;
+            margin: 20px 0;
+        }
+        .weekly-highlights h3 {
+            margin-top: 0;
+            color: #495057;
+            border-bottom: 2px solid #dee2e6;
+            padding-bottom: 10px;
+        }
+        .highlight-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 0;
+            border-bottom: 1px solid #dee2e6;
+        }
+        .highlight-item:last-child {
+            border-bottom: none;
+        }
+        .highlight-label {
+            font-weight: 600;
+            color: #495057;
+        }
+        .highlight-value {
+            font-weight: bold;
+        }
+        .trades-section {
+            margin: 30px 0;
+        }
+        .trades-section h3 {
+            color: #495057;
+            border-bottom: 2px solid #dee2e6;
+            padding-bottom: 10px;
+        }
+        .trade-item {
+            background-color: #f8f9fa;
+            border-radius: 6px;
+            padding: 15px;
+            margin: 10px 0;
+            border-left: 4px solid #007bff;
+        }
+        .trade-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        .trade-symbol {
+            font-weight: bold;
+            font-size: 16px;
+        }
+        .trade-pnl {
+            font-weight: bold;
+            font-size: 16px;
+        }
+        .trade-details {
+            font-size: 14px;
+            color: #6c757d;
+        }
+        .footer {
+            background-color: #f8f9fa;
+            padding: 20px;
+            text-align: center;
+            color: #6c757d;
+            font-size: 14px;
+        }
+        .timestamp {
+            color: #6c757d;
+            font-size: 14px;
+            text-align: center;
+            margin-top: 20px;
+        }
+        .positive { color: #28a745; }
+        .negative { color: #dc3545; }
+        .neutral { color: #6c757d; }
+        
+        @media (max-width: 600px) {
+            body {
+                padding: 10px;
+            }
+            .content {
+                padding: 20px;
+            }
+            .metrics-grid {
+                grid-template-columns: 1fr;
+            }
+            .trade-header, .highlight-item {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📈 Weekly Performance Summary</h1>
+        </div>
+        
+        <div class="content">
+            <div class="summary-card">
+                <div class="pnl-label">Weekly P&L</div>
+                <div class="pnl-amount">
+                    {% if total_pnl >= 0 %}+{% endif %}${{ "%.2f"|format(total_pnl) }}
+                </div>
+                <div class="return-percentage">
+                    {% if total_return >= 0 %}+{% endif %}{{ "%.2f"|format(total_return) }}% Return
+                </div>
+            </div>
+            
+            <div class="metrics-grid">
+                <div class="metric-card">
+                    <div class="metric-title">Sharpe Ratio</div>
+                    <div class="metric-value {{ 'positive' if sharpe_ratio > 1 else 'neutral' if sharpe_ratio > 0 else 'negative' }}">
+                        {{ "%.2f"|format(sharpe_ratio) }}
+                    </div>
+                    <div class="metric-subtitle">Risk-adjusted return</div>
+                </div>
+                
+                <div class="metric-card">
+                    <div class="metric-title">Win Rate</div>
+                    <div class="metric-value {{ 'positive' if win_rate > 60 else 'neutral' if win_rate > 40 else 'negative' }}">
+                        {{ "%.1f"|format(win_rate) }}%
+                    </div>
+                    <div class="metric-subtitle">Successful trades</div>
+                </div>
+                
+                <div class="metric-card">
+                    <div class="metric-title">Total Trades</div>
+                    <div class="metric-value">{{ total_trades }}</div>
+                    <div class="metric-subtitle">This week</div>
+                </div>
+            </div>
+            
+            <div class="weekly-highlights">
+                <h3>🎯 Weekly Highlights</h3>
+                <div class="highlight-item">
+                    <span class="highlight-label">Best Trading Day</span>
+                    <span class="highlight-value positive">{{ best_day_pnl|default("N/A") }}</span>
+                </div>
+                <div class="highlight-item">
+                    <span class="highlight-label">Worst Trading Day</span>
+                    <span class="highlight-value negative">{{ worst_day_pnl|default("N/A") }}</span>
+                </div>
+                <div class="highlight-item">
+                    <span class="highlight-label">Average Daily Return</span>
+                    <span class="highlight-value">{{ avg_daily_return|default("N/A") }}%</span>
+                </div>
+                <div class="highlight-item">
+                    <span class="highlight-label">Max Drawdown</span>
+                    <span class="highlight-value negative">{{ max_drawdown|default("N/A") }}%</span>
+                </div>
+                <div class="highlight-item">
+                    <span class="highlight-label">Volatility</span>
+                    <span class="highlight-value">{{ volatility|default("N/A") }}%</span>
+                </div>
+            </div>
+            
+            {% if best_trade or worst_trade %}
+            <div class="trades-section">
+                <h3>🏆 Top Trades of the Week</h3>
+                
+                {% if best_trade %}
+                <div class="trade-item" style="border-left-color: #28a745;">
+                    <div class="trade-header">
+                        <div class="trade-symbol">{{ best_trade.get('symbol', 'N/A') }} - Best Trade</div>
+                        <div class="trade-pnl positive">+${{ "%.2f"|format(best_trade.get('pnl', 0)) }}</div>
+                    </div>
+                    <div class="trade-details">
+                        {% if best_trade.get('price') %}Price: ${{ "%.2f"|format(best_trade.price) }}{% endif %}
+                        {% if best_trade.get('return_pct') %} | Return: {{ "%.2f"|format(best_trade.return_pct) }}%{% endif %}
+                    </div>
+                </div>
+                {% endif %}
+                
+                {% if worst_trade %}
+                <div class="trade-item" style="border-left-color: #dc3545;">
+                    <div class="trade-header">
+                        <div class="trade-symbol">{{ worst_trade.get('symbol', 'N/A') }} - Worst Trade</div>
+                        <div class="trade-pnl negative">-${{ "%.2f"|format(worst_trade.get('pnl', 0)|abs) }}</div>
+                    </div>
+                    <div class="trade-details">
+                        {% if worst_trade.get('price') %}Price: ${{ "%.2f"|format(worst_trade.price) }}{% endif %}
+                        {% if worst_trade.get('return_pct') %} | Return: {{ "%.2f"|format(worst_trade.return_pct) }}%{% endif %}
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+            {% endif %}
+            
+            <div class="timestamp">
+                Report generated at {{ formatted_timestamp }}
+            </div>
+        </div>
+        
+        <div class="footer">
+            <p>This is an automated weekly report from your AI Trading Bot</p>
+            <p>📊 Consistency is key to long-term success | 🎯 Stay focused on your strategy</p>
+        </div>
+    </div>
+</body>
+</html>

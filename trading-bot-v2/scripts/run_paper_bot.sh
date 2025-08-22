@@ -80,26 +80,46 @@ EOF
 # Environment setup
 setup_environment() {
     log_info "Setting up environment..."
-    
+
     # Set Python path
-    export PYTHONPATH="$PROJECT_ROOT:$PYTHONPATH"
-    
+    export PYTHONPATH="$PROJECT_ROOT:${PYTHONPATH:-}"
+
     # Load environment variables from .env if it exists
     if [[ -f "$PROJECT_ROOT/.env" ]]; then
         log_info "Loading environment from .env file"
         set -a
         source "$PROJECT_ROOT/.env"
         set +a
+    else
+        log_warn "No .env file found at $PROJECT_ROOT/.env"
     fi
-    
-    # Validate required environment variables
-    if [[ -z "${TWELVE_DATA_API_KEY:-}" ]]; then
-        log_warn "TWELVE_DATA_API_KEY not set - bot will run in replay mode"
+
+    # Validate environment using Python utility
+    log_info "Validating environment configuration..."
+    if python3 -c "
+from utils.environment_loader import validate_trading_environment
+result = validate_trading_environment()
+if not result.is_valid:
+    print(f'Missing required variables: {result.missing_required}')
+    exit(1)
+if result.warnings:
+    print(f'Warnings: {result.warnings}')
+print('Environment validation passed')
+" 2>/dev/null; then
+        log_info "Environment validation passed"
+    else
+        log_warn "Environment validation failed or utility unavailable, proceeding with basic checks"
+
+        # Fallback to basic validation
+        if [[ -z "${TWELVE_DATA_API_KEY:-}" ]]; then
+            log_warn "TWELVE_DATA_API_KEY not set - bot will run in replay mode"
+        fi
     fi
-    
+
     # Set default values
     export TWELVE_DATA_WS_URL="${TWELVE_DATA_WS_URL:-wss://ws.twelvedata.com/v1/quotes/price}"
     export TWELVE_DATA_BACKFILL_MINUTES="${TWELVE_DATA_BACKFILL_MINUTES:-120}"
+    export ENVIRONMENT="${ENVIRONMENT:-development}"
 }
 
 # Check if bot is running

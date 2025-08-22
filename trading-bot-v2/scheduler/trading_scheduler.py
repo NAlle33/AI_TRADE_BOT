@@ -19,6 +19,11 @@ from enum import Enum
 
 from utils.logging.trade_logger import get_logger
 
+# Import for type hints only to avoid circular imports
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from alerts.alert_manager import AlertManager
+
 
 class SchedulerState(Enum):
     """Scheduler operational states"""
@@ -53,7 +58,8 @@ class TradingScheduler:
         on_bar_close: Callable[[Dict[str, Any]], BarProcessingResult],
         max_concurrent_bars: int = 1,
         processing_timeout_seconds: float = 30.0,
-        enable_health_checks: bool = True
+        enable_health_checks: bool = True,
+        alert_manager: Optional['AlertManager'] = None
     ):
         """
         Initialize the trading scheduler.
@@ -63,11 +69,13 @@ class TradingScheduler:
             max_concurrent_bars: Maximum number of bars to process concurrently
             processing_timeout_seconds: Timeout for processing a single bar
             enable_health_checks: Whether to enable health monitoring
+            alert_manager: Optional AlertManager for sending alerts on failures
         """
         self.on_bar_close = on_bar_close
         self.max_concurrent_bars = max_concurrent_bars
         self.processing_timeout_seconds = processing_timeout_seconds
         self.enable_health_checks = enable_health_checks
+        self.alert_manager = alert_manager
 
         self.logger = get_logger()
         self.state = SchedulerState.STOPPED
@@ -192,6 +200,15 @@ class TradingScheduler:
                 self._stats['bars_processed'] += 1
 
                 processing_time = (datetime.now(timezone.utc) - start_time).total_seconds() * 1000
+
+                # Debug: Check for None values
+                if processing_time is None:
+                    self.logger.error("processing_time_is_none", extra={"extra": {"start_time": start_time}})
+                    processing_time = 0.0
+                if self._stats['total_processing_time_ms'] is None:
+                    self.logger.error("total_processing_time_ms_is_none")
+                    self._stats['total_processing_time_ms'] = 0.0
+
                 self._stats['total_processing_time_ms'] += processing_time
                 self._stats['last_bar_time'] = bar['end_time_utc']
 
@@ -213,6 +230,19 @@ class TradingScheduler:
                     "timeout_seconds": self.processing_timeout_seconds
                 }})
                 self._stats['bars_failed'] += 1
+
+                # Send timeout alert
+                asyncio.create_task(self._send_scheduler_alert(
+                    alert_type="timeout",
+                    title=f"Trading Scheduler Timeout",
+                    message=f"Bar processing timed out after {self.processing_timeout_seconds}s",
+                    details={
+                        "bar_key": bar_key,
+                        "timeout_seconds": self.processing_timeout_seconds,
+                        "total_failures": self._stats['bars_failed']
+                    }
+                ))
+
                 return BarProcessingResult(bar_key=bar_key, success=False, error_message=error_msg)
 
             except Exception as e:
@@ -222,6 +252,20 @@ class TradingScheduler:
                     "error": str(e)
                 }}, exc_info=True)
                 self._stats['bars_failed'] += 1
+
+                # Send error alert
+                asyncio.create_task(self._send_scheduler_alert(
+                    alert_type="error",
+                    title=f"Trading Scheduler Processing Error",
+                    message=f"Bar processing failed: {str(e)}",
+                    details={
+                        "bar_key": bar_key,
+                        "error": str(e),
+                        "error_type": type(e).__name__,
+                        "total_failures": self._stats['bars_failed']
+                    }
+                ))
+
                 return BarProcessingResult(bar_key=bar_key, success=False, error_message=error_msg)
 
             finally:
@@ -282,4 +326,38 @@ class TradingScheduler:
             'stats': stats,
             'last_check': datetime.now(timezone.utc).isoformat()
         }
+
+    async def _send_scheduler_alert(self, alert_type: str, title: str, message: str, details: Dict[str, Any]) -> None:
+        """Send alert for scheduler issues"""
+        if not self.alert_manager:
+            return
+
+        try:
+            # Import here to avoid circular imports
+            from alerts.alert_manager import Alert, AlertType, AlertPriority
+
+            # Map alert types to priorities
+            priority_map = {
+                'timeout': AlertPriority.HIGH,
+                'error': AlertPriority.HIGH,
+                'failure_rate': AlertPriority.MEDIUM,
+                'state_change': AlertPriority.LOW
+            }
+
+            alert = Alert(
+                alert_type=AlertType.ERROR,
+                priority=priority_map.get(alert_type, AlertPriority.MEDIUM),
+                title=title,
+                message=message,
+                details=details,
+                timestamp=datetime.now(timezone.utc)
+            )
+
+            await self.alert_manager.send_alert(alert)
+
+        except Exception as e:
+            self.logger.warning("failed_to_send_scheduler_alert", extra={"extra": {
+                "error": str(e),
+                "alert_type": alert_type
+            }})
 

@@ -2,11 +2,14 @@
 Signal processing: convert model outputs (or simple rules) to actions and sizes.
 Includes idempotency via (symbol, timeframe, bar_end_time_utc).
 Integrates real-time inference and advanced risk management.
+Supports alert notifications for high-confidence signals.
 """
 from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional, Dict, Any
 import numpy as np
+import asyncio
+from datetime import datetime, timezone
 
 from .real_time_inference import RealTimeInference
 from .advanced_risk import AdvancedRiskManager
@@ -25,7 +28,9 @@ class SignalProcessor:
                  kelly_fraction: float = 0.1,
                  use_model_inference: bool = True,
                  model_configs: Optional[list] = None,
-                 risk_config: Optional[Dict] = None):
+                 risk_config: Optional[Dict] = None,
+                 alert_manager=None,
+                 alert_config: Optional[Dict] = None):
         """
         Initialize signal processor with model inference and risk management.
 
@@ -34,9 +39,20 @@ class SignalProcessor:
             use_model_inference: Whether to use model-based signals
             model_configs: Model configurations for ensemble
             risk_config: Risk management configuration
+            alert_manager: AlertManager instance for signal notifications
+            alert_config: Alert configuration dictionary
         """
         self.kelly_fraction = kelly_fraction
         self.use_model_inference = use_model_inference
+
+        # Initialize alert system
+        self.alert_manager = alert_manager
+        self.alert_config = alert_config or {}
+        self.signal_alerts_enabled = (
+            self.alert_manager is not None and
+            self.alert_config.get('signal_alerts', {}).get('enabled', True)
+        )
+        self.confidence_threshold = self.alert_config.get('signal_alerts', {}).get('confidence_threshold', 0.7)
 
         # Initialize model inference if enabled
         self.inference_engine = None
@@ -107,6 +123,11 @@ class SignalProcessor:
         # Apply risk management and position sizing
         if signal:
             signal = self._apply_risk_management(signal, account_balance)
+
+            # Send alert for high-confidence signals
+            if (self.signal_alerts_enabled and
+                signal.confidence >= self.confidence_threshold):
+                self._send_signal_alert(signal, features)
 
         return signal
 
@@ -226,6 +247,140 @@ class SignalProcessor:
             status["inference_engine"] = self.inference_engine.get_health_status()
 
         return status
+
+    def _send_signal_alert(self, signal: Signal, features: dict) -> None:
+        """
+        Send alert notification for high-confidence signals.
+
+        Args:
+            signal: Signal object to send alert for
+            features: Feature dictionary for additional context
+        """
+        if not self.alert_manager:
+            return
+
+        try:
+            # Import here to avoid circular imports
+            from alerts.alert_manager import Alert, AlertType
+
+            # Create alert with signal details
+            alert = Alert(
+                alert_type=AlertType.SIGNAL,
+                priority=self._get_signal_priority(signal.confidence),
+                title=f"New {signal.signal_type} Signal: {signal.symbol}",
+                message=self._format_signal_message(signal, features),
+                details=self._prepare_signal_details(signal, features),
+                timestamp=datetime.now(timezone.utc),
+                correlation_id=f"signal_{signal.symbol}_{signal.bar_end_time_utc}"
+            )
+
+            # Send alert asynchronously
+            asyncio.create_task(self.alert_manager.send_alert(alert))
+
+        except Exception as e:
+            print(f"⚠️ Failed to send signal alert: {e}")
+
+    def _get_signal_priority(self, confidence: float):
+        """
+        Determine alert priority based on signal confidence.
+
+        Args:
+            confidence: Signal confidence level (0.0 to 1.0)
+
+        Returns:
+            AlertPriority: Priority level for the alert
+        """
+        try:
+            from alerts.alert_manager import AlertPriority
+
+            if confidence >= 0.9:
+                return AlertPriority.HIGH
+            elif confidence >= 0.8:
+                return AlertPriority.MEDIUM
+            else:
+                return AlertPriority.LOW
+
+        except ImportError:
+            # Fallback if alert system not available
+            return "medium"
+
+    def _format_signal_message(self, signal: Signal, features: dict) -> str:
+        """
+        Format signal information into a readable message.
+
+        Args:
+            signal: Signal object
+            features: Feature dictionary for context
+
+        Returns:
+            str: Formatted message for the alert
+        """
+        confidence_pct = signal.confidence * 100
+        position_pct = (signal.position_size_fraction or 0) * 100
+
+        message = (
+            f"Trading Signal Generated:\n"
+            f"Symbol: {signal.symbol}\n"
+            f"Action: {signal.signal_type}\n"
+            f"Confidence: {confidence_pct:.1f}%\n"
+            f"Position Size: {position_pct:.1f}% of portfolio\n"
+            f"Timestamp: {signal.bar_end_time_utc}"
+        )
+
+        # Add model output if available
+        if signal.model_output:
+            method = signal.model_output.get('method', 'unknown')
+            message += f"\nMethod: {method}"
+
+            if 'uncertainty' in signal.model_output:
+                uncertainty_pct = signal.model_output['uncertainty'] * 100
+                message += f"\nUncertainty: {uncertainty_pct:.1f}%"
+
+        # Add key features if available
+        if features:
+            momentum = features.get('momentum')
+            if momentum is not None:
+                message += f"\nMomentum: {momentum:.3f}"
+
+        return message
+
+    def _prepare_signal_details(self, signal: Signal, features: dict) -> Dict[str, Any]:
+        """
+        Prepare detailed signal information for alert.
+
+        Args:
+            signal: Signal object
+            features: Feature dictionary
+
+        Returns:
+            Dict: Detailed signal information
+        """
+        details = {
+            'symbol': signal.symbol,
+            'signal_type': signal.signal_type,
+            'confidence': signal.confidence,
+            'confidence_percent': signal.confidence * 100,
+            'bar_end_time_utc': signal.bar_end_time_utc,
+            'position_size_fraction': signal.position_size_fraction,
+            'position_size_percent': (signal.position_size_fraction or 0) * 100,
+            'model_output': signal.model_output or {},
+            'features': features or {},
+            'alert_threshold': self.confidence_threshold,
+            'kelly_fraction': self.kelly_fraction
+        }
+
+        # Add current price if available in features
+        if features and 'close' in features:
+            details['current_price'] = features['close']
+            details['price'] = features['close']  # For template compatibility
+
+        # Add timestamp for template
+        details['timestamp'] = datetime.now(timezone.utc)
+
+        # Add correlation ID for tracking
+        details['correlation_id'] = f"signal_{signal.symbol}_{signal.bar_end_time_utc}"
+
+        return details
 
     # Backward compatibility methods
     def rule_based(self, symbol: str, bar_end_time_utc: str, features: dict) -> Optional[Signal]:

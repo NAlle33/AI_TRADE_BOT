@@ -35,7 +35,8 @@ class RealTimeClient:
 
         # Optional minimal backfill (minutes) using REST before live stream
         try:
-            self._backfill_minutes = int(os.getenv("TWELVE_DATA_BACKFILL_MINUTES", "0"))
+            backfill_env = os.getenv("TWELVE_DATA_BACKFILL_MINUTES", "0")
+            self._backfill_minutes = int(backfill_env) if backfill_env is not None else 0
         except Exception:
             self._backfill_minutes = 0
 
@@ -200,17 +201,21 @@ class RealTimeClient:
         """Yield a short backfill of 1min bars before starting WS.
         Controlled by TWELVE_DATA_BACKFILL_MINUTES. 0 disables backfill.
         """
-        if self._backfill_minutes <= 0:
+        if self._backfill_minutes is None or self._backfill_minutes <= 0:
             return
+
         try:
             from twelvedata import TDClient  # type: ignore
         except Exception:
             return
+
         if not self.api_key or not self._symbols:
             return
+
         td = TDClient(apikey=self.api_key)
         symbol = self._symbols[0]
         outputsize = max(1, min(1000, self._backfill_minutes))
+
         try:
             df = td.time_series(symbol=symbol, interval="1min", outputsize=outputsize).as_pandas()
             if df is None or len(df) == 0:
@@ -225,6 +230,8 @@ class RealTimeClient:
                     "volume": float(row.get("volume", 0.0)),
                     "ts": ts if isinstance(ts, datetime) else datetime.now(timezone.utc),
                 }
+        except Exception:
+            return
         except Exception:
             return
 

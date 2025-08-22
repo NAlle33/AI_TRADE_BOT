@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trading Signal Alert</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 700px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background-color: white;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+        }
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+        .header h1 {
+            margin: 0;
+            font-size: 28px;
+            font-weight: 300;
+        }
+        .content {
+            padding: 30px;
+        }
+        .signal-card {
+            background-color: #f8f9fa;
+            border-radius: 8px;
+            padding: 25px;
+            margin: 20px 0;
+            border-left: 5px solid {% if signal_type == 'LONG' %}#28a745{% elif signal_type == 'SHORT' %}#dc3545{% else %}#ffc107{% endif %};
+        }
+        .signal-type {
+            font-size: 24px;
+            font-weight: bold;
+            color: {% if signal_type == 'LONG' %}#28a745{% elif signal_type == 'SHORT' %}#dc3545{% else %}#ffc107{% endif %};
+            margin-bottom: 10px;
+        }
+        .confidence-bar {
+            background-color: #e9ecef;
+            border-radius: 10px;
+            height: 20px;
+            margin: 10px 0;
+            overflow: hidden;
+        }
+        .confidence-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #dc3545 0%, #ffc107 50%, #28a745 100%);
+            width: {{ confidence_percent }}%;
+            transition: width 0.3s ease;
+        }
+        .metric-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }
+        .metric-item {
+            background-color: white;
+            padding: 15px;
+            border-radius: 6px;
+            border: 1px solid #dee2e6;
+            text-align: center;
+        }
+        .metric-label {
+            font-size: 12px;
+            color: #6c757d;
+            text-transform: uppercase;
+            margin-bottom: 5px;
+        }
+        .metric-value {
+            font-size: 18px;
+            font-weight: bold;
+            color: #495057;
+        }
+        .section {
+            background-color: #f8f9fa;
+            border-radius: 6px;
+            padding: 20px;
+            margin: 20px 0;
+        }
+        .section h3 {
+            margin-top: 0;
+            color: #495057;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .indicator-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid #dee2e6;
+        }
+        .indicator-row:last-child {
+            border-bottom: none;
+        }
+        .risk-level {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+        .risk-low { background-color: #d4edda; color: #155724; }
+        .risk-medium { background-color: #fff3cd; color: #856404; }
+        .risk-high { background-color: #f8d7da; color: #721c24; }
+        .position-sizing {
+            background: linear-gradient(135deg, #e3f2fd 0%, #f3e5f5 100%);
+            border-left: 4px solid #2196f3;
+        }
+        .risk-assessment {
+            background: linear-gradient(135deg, #fff3e0 0%, #fce4ec 100%);
+            border-left: 4px solid #ff9800;
+        }
+        .market-context {
+            background: linear-gradient(135deg, #e8f5e8 0%, #f1f8e9 100%);
+            border-left: 4px solid #4caf50;
+        }
+        .footer {
+            background-color: #f8f9fa;
+            padding: 20px;
+            text-align: center;
+            color: #6c757d;
+            font-size: 14px;
+        }
+        .timestamp {
+            color: #6c757d;
+            font-size: 14px;
+            text-align: center;
+            margin-top: 20px;
+        }
+        .price-levels {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 10px;
+            margin: 15px 0;
+        }
+        .price-level {
+            text-align: center;
+            padding: 10px;
+            border-radius: 6px;
+            border: 1px solid #dee2e6;
+            background-color: white;
+        }
+        .price-level-label {
+            font-size: 11px;
+            color: #6c757d;
+            text-transform: uppercase;
+            margin-bottom: 4px;
+        }
+        .price-level-value {
+            font-size: 16px;
+            font-weight: bold;
+            color: #495057;
+        }
+        @media (max-width: 600px) {
+            body {
+                padding: 10px;
+            }
+            .content {
+                padding: 20px;
+            }
+            .metric-grid {
+                grid-template-columns: 1fr;
+            }
+            .price-levels {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🚨 Trading Signal Alert</h1>
+        </div>
+        
+        <div class="content">
+            <div class="signal-card">
+                <div class="signal-type">{{ signal_type }} {{ symbol }}</div>
+                <div>
+                    <strong>Confidence Level:</strong> {{ confidence_percent }}%
+                    <div class="confidence-bar">
+                        <div class="confidence-fill"></div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="metric-grid">
+                <div class="metric-item">
+                    <div class="metric-label">Symbol</div>
+                    <div class="metric-value">{{ symbol }}</div>
+                </div>
+                <div class="metric-item">
+                    <div class="metric-label">Current Price</div>
+                    <div class="metric-value">${{ "%.2f"|format(price) }}</div>
+                </div>
+                <div class="metric-item">
+                    <div class="metric-label">Signal Type</div>
+                    <div class="metric-value">{{ signal_type }}</div>
+                </div>
+                <div class="metric-item">
+                    <div class="metric-label">Confidence</div>
+                    <div class="metric-value">{{ confidence_percent }}%</div>
+                </div>
+            </div>
+
+            <!-- Position Sizing Section -->
+            <div class="section position-sizing">
+                <h3>💰 Position Sizing & Risk Management</h3>
+                <div class="metric-grid">
+                    <div class="metric-item">
+                        <div class="metric-label">Position Size</div>
+                        <div class="metric-value">{{ "%.1f"|format(position_size_percent) }}%</div>
+                    </div>
+                    <div class="metric-item">
+                        <div class="metric-label">Kelly Fraction</div>
+                        <div class="metric-value">{{ "%.1f"|format(kelly_fraction * 100) }}%</div>
+                    </div>
+                    <div class="metric-item">
+                        <div class="metric-label">Risk Level</div>
+                        <div class="metric-value">
+                            {% if confidence >= 0.8 %}
+                                <span class="risk-level risk-low">Low</span>
+                            {% elif confidence >= 0.6 %}
+                                <span class="risk-level risk-medium">Medium</span>
+                            {% else %}
+                                <span class="risk-level risk-high">High</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% if model_output.position_size %}
+                    <div class="metric-item">
+                        <div class="metric-label">Position Value</div>
+                        <div class="metric-value">${{ "%.0f"|format(model_output.position_size) }}</div>
+                    </div>
+                    {% endif %}
+                </div>
+
+                {% if risk_assessment %}
+                <div class="indicator-row">
+                    <span>Risk-Adjusted Sizing</span>
+                    <span><strong>{{ "Yes" if model_output.risk_adjusted else "No" }}</strong></span>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Risk Assessment Section -->
+            {% if risk_assessment %}
+            <div class="section risk-assessment">
+                <h3>⚠️ Risk Assessment</h3>
+
+                {% if risk_assessment.stop_loss or risk_assessment.take_profit %}
+                <div class="price-levels">
+                    {% if risk_assessment.stop_loss %}
+                    <div class="price-level">
+                        <div class="price-level-label">Stop Loss</div>
+                        <div class="price-level-value" style="color: #dc3545;">${{ "%.2f"|format(risk_assessment.stop_loss) }}</div>
+                    </div>
+                    {% endif %}
+
+                    <div class="price-level">
+                        <div class="price-level-label">Entry Price</div>
+                        <div class="price-level-value">${{ "%.2f"|format(price) }}</div>
+                    </div>
+
+                    {% if risk_assessment.take_profit %}
+                    <div class="price-level">
+                        <div class="price-level-label">Take Profit</div>
+                        <div class="price-level-value" style="color: #28a745;">${{ "%.2f"|format(risk_assessment.take_profit) }}</div>
+                    </div>
+                    {% endif %}
+                </div>
+                {% endif %}
+
+                {% if risk_assessment.var %}
+                <div class="indicator-row">
+                    <span>Value at Risk (99%)</span>
+                    <span><strong>{{ "%.2f"|format(risk_assessment.var * 100) }}%</strong></span>
+                </div>
+                {% endif %}
+
+                {% if risk_assessment.risk_reward_ratio %}
+                <div class="indicator-row">
+                    <span>Risk/Reward Ratio</span>
+                    <span><strong>1:{{ "%.1f"|format(risk_assessment.risk_reward_ratio) }}</strong></span>
+                </div>
+                {% endif %}
+
+                {% if risk_assessment.volatility %}
+                <div class="indicator-row">
+                    <span>Volatility (ATR)</span>
+                    <span><strong>{{ "%.2f"|format(risk_assessment.volatility) }}%</strong></span>
+                </div>
+                {% endif %}
+            </div>
+            {% endif %}
+
+            <!-- Market Context Section -->
+            {% if market_context %}
+            <div class="section market-context">
+                <h3>📊 Market Context</h3>
+
+                {% if market_context.momentum %}
+                <div class="indicator-row">
+                    <span>Momentum Score</span>
+                    <span><strong>{{ "%.3f"|format(market_context.momentum) }}</strong></span>
+                </div>
+                {% endif %}
+
+                {% if market_context.trend_strength %}
+                <div class="indicator-row">
+                    <span>Trend Strength</span>
+                    <span><strong>{{ "%.1f"|format(market_context.trend_strength * 100) }}%</strong></span>
+                </div>
+                {% endif %}
+
+                {% if market_context.volume_profile %}
+                <div class="indicator-row">
+                    <span>Volume Profile</span>
+                    <span><strong>{{ market_context.volume_profile|title }}</strong></span>
+                </div>
+                {% endif %}
+
+                {% if market_context.market_regime %}
+                <div class="indicator-row">
+                    <span>Market Regime</span>
+                    <span><strong>{{ market_context.market_regime|title }}</strong></span>
+                </div>
+                {% endif %}
+            </div>
+            {% endif %}
+            
+            <!-- Model Predictions Section -->
+            {% if model_output %}
+            <div class="section">
+                <h3>🤖 Model Predictions</h3>
+                {% for key, value in model_output.items() %}
+                {% if key not in ['position_size', 'position_fraction', 'kelly_fraction', 'risk_adjusted'] %}
+                <div class="indicator-row">
+                    <span>{{ key|title|replace('_', ' ') }}</span>
+                    <span><strong>
+                        {% if value is number %}
+                            {% if key in ['confidence', 'uncertainty'] %}
+                                {{ "%.1f"|format(value * 100) }}%
+                            {% else %}
+                                {{ "%.4f"|format(value) }}
+                            {% endif %}
+                        {% else %}
+                            {{ value }}
+                        {% endif %}
+                    </strong></span>
+                </div>
+                {% endif %}
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            <!-- Technical Indicators Section -->
+            {% if technical_indicators %}
+            <div class="section">
+                <h3>📈 Technical Analysis</h3>
+                {% for key, value in technical_indicators.items() %}
+                <div class="indicator-row">
+                    <span>{{ key|title|replace('_', ' ') }}</span>
+                    <span><strong>
+                        {% if value is number %}
+                            {% if key in ['rsi', 'stoch'] %}
+                                {{ "%.1f"|format(value) }}
+                            {% elif 'pct' in key or 'percent' in key %}
+                                {{ "%.2f"|format(value) }}%
+                            {% else %}
+                                {{ "%.4f"|format(value) }}
+                            {% endif %}
+                        {% else %}
+                            {{ value }}
+                        {% endif %}
+                    </strong></span>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+            
+            <div class="timestamp">
+                Generated at {{ formatted_timestamp }}
+                {% if correlation_id %}
+                <br><small>Alert ID: {{ correlation_id }}</small>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="footer">
+            <p><strong>🤖 AI Trading Bot Alert System</strong></p>
+            <p>⚠️ <strong>Important:</strong> This is an automated signal. Always verify with your own analysis before trading.</p>
+            <p>📊 Signal confidence: {{ confidence_percent }}% | Risk level:
+                {% if confidence >= 0.8 %}Low{% elif confidence >= 0.6 %}Medium{% else %}High{% endif %}
+            </p>
+            {% if alert_threshold %}
+            <p><small>Alert threshold: {{ "%.0f"|format(alert_threshold * 100) }}% confidence</small></p>
+            {% endif %}
+        </div>
+    </div>
+</body>
+</html>

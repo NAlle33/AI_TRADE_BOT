@@ -1,6 +1,7 @@
 """
 Enhanced portfolio accounting with comprehensive P&L calculations, risk metrics, and performance attribution.
 Provides authoritative valuation and analysis for paper trading portfolios.
+Includes alert trigger detection for performance monitoring.
 """
 from __future__ import annotations
 from typing import Dict, List, Any, Optional, Tuple
@@ -9,6 +10,10 @@ from datetime import datetime, timezone, timedelta
 import numpy as np
 import pandas as pd
 from collections import defaultdict, deque
+import logging
+import asyncio
+
+logger = logging.getLogger(__name__)
 
 @dataclass
 class PositionPnL:
@@ -62,17 +67,19 @@ class TradeRecord:
 class PaperAccounting:
     """
     Enhanced portfolio accounting system with comprehensive P&L tracking,
-    risk metrics calculation, and performance attribution.
+    risk metrics calculation, performance attribution, and alert trigger detection.
     """
 
-    def __init__(self, initial_capital: float = 10000.0):
+    def __init__(self, initial_capital: float = 10000.0, alert_manager=None):
         """
         Initialize accounting system.
 
         Args:
             initial_capital: Starting portfolio value
+            alert_manager: Optional AlertManager instance for performance alerts
         """
         self.initial_capital = initial_capital
+        self.alert_manager = alert_manager
 
         # Trade and P&L tracking
         self.trade_history: List[TradeRecord] = []
@@ -86,6 +93,14 @@ class PaperAccounting:
         # Risk tracking
         self.drawdown_history: deque = deque(maxlen=252)
         self.peak_value = initial_capital
+
+        # Alert tracking
+        self.last_alert_date = None
+        self.last_performance_metrics = None
+        self._pending_alerts = []
+
+        logger.info(f"PaperAccounting initialized with capital: ${initial_capital:,.2f}, "
+                   f"alerts enabled: {alert_manager is not None}")
 
     def mark_to_market(self, positions: Dict[str, Any], prices: Dict[str, float]) -> float:
         """
@@ -111,7 +126,7 @@ class PaperAccounting:
                                   prices: Dict[str, float],
                                   cash: float) -> PortfolioMetrics:
         """
-        Calculate comprehensive portfolio metrics.
+        Calculate comprehensive portfolio metrics and check for alert triggers.
 
         Args:
             positions: Current positions
@@ -155,7 +170,7 @@ class PaperAccounting:
         best_position, worst_position = self._get_best_worst_positions(positions, prices)
         win_rate = self._calculate_win_rate()
 
-        return PortfolioMetrics(
+        metrics = PortfolioMetrics(
             total_value=total_value,
             cash=cash,
             invested_value=invested_value,
@@ -172,6 +187,15 @@ class PaperAccounting:
             worst_position=worst_position,
             win_rate=win_rate
         )
+
+        # Check for alert triggers
+        if self.alert_manager:
+            self._check_performance_alerts(metrics, daily_return)
+
+        # Store metrics for comparison
+        self.last_performance_metrics = metrics
+
+        return metrics
 
     def calculate_position_pnl(self, positions: Dict[str, Any], prices: Dict[str, float]) -> List[PositionPnL]:
         """
@@ -408,3 +432,174 @@ class PaperAccounting:
 
         return summary
 
+    def _check_performance_alerts(self, metrics: PortfolioMetrics, daily_return: Optional[float] = None):
+        """
+        Check portfolio metrics against alert thresholds and trigger alerts if needed.
+
+        Args:
+            metrics: Current portfolio metrics
+            daily_return: Daily return percentage (if available)
+        """
+        if not self.alert_manager:
+            return
+
+        try:
+            # Get alert configuration
+            alert_config = self.alert_manager.config.get('performance_alerts', {})
+            if not alert_config.get('enabled', True):
+                return
+
+            current_date = datetime.now(timezone.utc).date()
+
+            # Avoid duplicate alerts on the same day
+            if self.last_alert_date == current_date:
+                return
+
+            alerts_triggered = []
+
+            # Check daily loss/gain thresholds
+            if daily_return is not None:
+                loss_threshold = alert_config.get('loss_threshold', -0.02)  # -2%
+                gain_threshold = alert_config.get('gain_threshold', 0.05)   # 5%
+
+                if daily_return <= loss_threshold:
+                    alerts_triggered.append(self._create_loss_alert(daily_return, loss_threshold, metrics))
+                elif daily_return >= gain_threshold:
+                    alerts_triggered.append(self._create_gain_alert(daily_return, gain_threshold, metrics))
+
+            # Check drawdown threshold
+            drawdown_threshold = alert_config.get('drawdown_threshold', -0.05)  # -5%
+            if metrics.max_drawdown and metrics.max_drawdown >= abs(drawdown_threshold):
+                alerts_triggered.append(self._create_drawdown_alert(metrics.max_drawdown, drawdown_threshold, metrics))
+
+            # Check Sharpe ratio threshold
+            sharpe_threshold = alert_config.get('sharpe_threshold', 1.0)
+            if metrics.sharpe_ratio and metrics.sharpe_ratio < sharpe_threshold:
+                alerts_triggered.append(self._create_sharpe_alert(metrics.sharpe_ratio, sharpe_threshold, metrics))
+
+            # Store alerts for async sending
+            self._pending_alerts = alerts_triggered
+
+            # Log alert triggers
+            for alert in alerts_triggered:
+                logger.info(f"Performance alert triggered: {alert.title}")
+
+            if alerts_triggered:
+                self.last_alert_date = current_date
+
+        except Exception as e:
+            logger.error(f"Error checking performance alerts: {e}")
+
+    def _create_loss_alert(self, daily_return: float, threshold: float, metrics: PortfolioMetrics):
+        """Create alert for daily loss threshold breach."""
+        from alerts.alert_manager import Alert, AlertType, AlertPriority
+
+        return Alert(
+            alert_type=AlertType.PERFORMANCE,
+            priority=AlertPriority.HIGH,
+            title=f"Daily Loss Alert: {daily_return:.2%}",
+            message=f"Portfolio daily loss of {daily_return:.2%} exceeds threshold of {threshold:.2%}",
+            details={
+                'alert_type': 'daily_loss',
+                'daily_return': daily_return,
+                'threshold': threshold,
+                'total_value': metrics.total_value,
+                'total_return': metrics.total_return_percent,
+                'unrealized_pnl': metrics.unrealized_pnl,
+                'realized_pnl': metrics.realized_pnl,
+                'max_drawdown': metrics.max_drawdown,
+                'sharpe_ratio': metrics.sharpe_ratio,
+                'timestamp': datetime.now(timezone.utc).isoformat()
+            },
+            timestamp=datetime.now(timezone.utc)
+        )
+
+    def _create_gain_alert(self, daily_return: float, threshold: float, metrics: PortfolioMetrics):
+        """Create alert for daily gain threshold breach."""
+        from alerts.alert_manager import Alert, AlertType, AlertPriority
+
+        return Alert(
+            alert_type=AlertType.PERFORMANCE,
+            priority=AlertPriority.MEDIUM,
+            title=f"Daily Gain Alert: {daily_return:.2%}",
+            message=f"Portfolio daily gain of {daily_return:.2%} exceeds threshold of {threshold:.2%}",
+            details={
+                'alert_type': 'daily_gain',
+                'daily_return': daily_return,
+                'threshold': threshold,
+                'total_value': metrics.total_value,
+                'total_return': metrics.total_return_percent,
+                'unrealized_pnl': metrics.unrealized_pnl,
+                'realized_pnl': metrics.realized_pnl,
+                'best_position': metrics.best_position,
+                'win_rate': metrics.win_rate,
+                'timestamp': datetime.now(timezone.utc).isoformat()
+            },
+            timestamp=datetime.now(timezone.utc)
+        )
+
+    def _create_drawdown_alert(self, drawdown: float, threshold: float, metrics: PortfolioMetrics):
+        """Create alert for drawdown threshold breach."""
+        from alerts.alert_manager import Alert, AlertType, AlertPriority
+
+        return Alert(
+            alert_type=AlertType.PERFORMANCE,
+            priority=AlertPriority.HIGH,
+            title=f"Drawdown Alert: {drawdown:.2%}",
+            message=f"Portfolio drawdown of {drawdown:.2%} exceeds threshold of {threshold:.2%}",
+            details={
+                'alert_type': 'drawdown',
+                'drawdown': drawdown,
+                'threshold': threshold,
+                'total_value': metrics.total_value,
+                'peak_value': self.peak_value,
+                'total_return': metrics.total_return_percent,
+                'volatility': metrics.volatility,
+                'var_95': metrics.var_95,
+                'worst_position': metrics.worst_position,
+                'timestamp': datetime.now(timezone.utc).isoformat()
+            },
+            timestamp=datetime.now(timezone.utc)
+        )
+
+    def _create_sharpe_alert(self, sharpe_ratio: float, threshold: float, metrics: PortfolioMetrics):
+        """Create alert for Sharpe ratio threshold breach."""
+        from alerts.alert_manager import Alert, AlertType, AlertPriority
+
+        return Alert(
+            alert_type=AlertType.PERFORMANCE,
+            priority=AlertPriority.MEDIUM,
+            title=f"Sharpe Ratio Alert: {sharpe_ratio:.2f}",
+            message=f"Portfolio Sharpe ratio of {sharpe_ratio:.2f} below threshold of {threshold:.2f}",
+            details={
+                'alert_type': 'sharpe_ratio',
+                'sharpe_ratio': sharpe_ratio,
+                'threshold': threshold,
+                'sortino_ratio': metrics.sortino_ratio,
+                'volatility': metrics.volatility,
+                'total_return': metrics.total_return_percent,
+                'max_drawdown': metrics.max_drawdown,
+                'win_rate': metrics.win_rate,
+                'timestamp': datetime.now(timezone.utc).isoformat()
+            },
+            timestamp=datetime.now(timezone.utc)
+        )
+
+    async def send_pending_alerts(self):
+        """Send any pending performance alerts asynchronously."""
+        if not self.alert_manager or not self._pending_alerts:
+            return
+
+        for alert in self._pending_alerts:
+            try:
+                await self.alert_manager.send_alert(alert)
+                logger.info(f"Performance alert sent: {alert.title}")
+            except Exception as e:
+                logger.error(f"Failed to send performance alert: {e}")
+
+        # Clear pending alerts after sending
+        self._pending_alerts.clear()
+
+    def get_pending_alerts(self):
+        """Get list of pending alerts without sending them."""
+        return self._pending_alerts.copy()

@@ -10,6 +10,7 @@ from collections import deque
 from datetime import datetime, timezone
 
 from .enhanced_features import AdvancedFeatures
+from utils.logging.trade_logger import get_logger
 
 
 class RealTimeFeatureEngine:
@@ -44,6 +45,9 @@ class RealTimeFeatureEngine:
         # Feature cache for sequences
         self.feature_cache = deque(maxlen=max_history)
 
+        # Logger
+        self.logger = get_logger()
+
         # Configuration
         self.config = feature_config or self._default_config()
 
@@ -66,14 +70,19 @@ class RealTimeFeatureEngine:
         Args:
             bar: OHLCV bar data with timestamp
         """
-        # Extract OHLCV data
-        ohlcv = {
-            'open': float(bar['open']),
-            'high': float(bar['high']),
-            'low': float(bar['low']),
-            'close': float(bar['close']),
-            'volume': float(bar.get('volume', 0.0))
-        }
+        # Extract OHLCV data with None checking
+        try:
+            ohlcv = {
+                'open': float(bar['open']) if bar.get('open') is not None else 0.0,
+                'high': float(bar['high']) if bar.get('high') is not None else 0.0,
+                'low': float(bar['low']) if bar.get('low') is not None else 0.0,
+                'close': float(bar['close']) if bar.get('close') is not None else 0.0,
+                'volume': float(bar.get('volume', 0.0)) if bar.get('volume') is not None else 0.0
+            }
+        except (ValueError, TypeError) as e:
+            # Skip bars with invalid data
+            self.logger.warning(f"Invalid bar data: {e}")
+            return
 
         # Add to rolling history
         self.price_history.append(ohlcv)

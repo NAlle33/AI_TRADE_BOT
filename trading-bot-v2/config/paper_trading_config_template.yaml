@@ -88,3 +88,76 @@ recovery:
   transaction_cleanup_days: 7
   state_recovery_on_startup: true
   backup_interval_hours: 24
+
+# Alert system configuration
+alerts:
+  enabled: true
+
+  # Email configuration
+  email:
+    enabled: true
+    smtp_server: "smtp.gmail.com"
+    smtp_port: 587
+    sender_email: "${ALERT_EMAIL_SENDER}"
+    sender_password: "${ALERT_EMAIL_PASSWORD}"
+    recipients:
+      - "${ALERT_EMAIL_RECIPIENT}"
+    use_tls: true
+
+  # SMS configuration (Twilio) - disabled by default for paper trading
+  sms:
+    enabled: false
+    account_sid: "${TWILIO_ACCOUNT_SID}"
+    auth_token: "${TWILIO_AUTH_TOKEN}"
+    from_number: "${TWILIO_FROM_NUMBER}"
+    to_numbers:
+      - "${ALERT_SMS_RECIPIENT}"
+
+  # Signal alerts - more relaxed for paper trading
+  signal_alerts:
+    enabled: true
+    confidence_threshold: 0.6  # Lower threshold for paper trading
+    include_model_output: true
+    include_technical_indicators: true
+
+  # Performance alerts
+  performance_alerts:
+    enabled: true
+    daily_summary_time: "12:00"  # Noon for development testing
+    weekly_summary_day: "sunday"
+    loss_threshold: -0.03  # Alert if daily loss > 3%
+    gain_threshold: 0.08   # Alert if daily gain > 8%
+    sharpe_threshold: 0.8  # Lower threshold for paper trading
+    drawdown_threshold: -0.08  # Alert if drawdown > 8%
+
+  # Error alerts
+  error_alerts:
+    enabled: true
+    health_check_interval: 300  # 5 minutes
+    critical_immediate: true
+    warning_threshold: 2  # Lower threshold for development
+
+    # Error severity mapping
+    severity_mapping:
+      database_error: "high"
+      network_error: "medium"
+      model_error: "high"
+      execution_error: "critical"
+      data_error: "medium"
+      system_error: "high"
+
+  # Rate limiting to prevent spam
+  rate_limiting:
+    enabled: true
+    max_emails_per_hour: 15  # Higher limit for development
+    max_emails_per_day: 100
+    cooldown_minutes:
+      signal: 2      # Shorter cooldown for development
+      performance: 30
+      error: 1
+
+  # Template customization
+  templates:
+    use_custom_templates: true
+    template_directory: "alerts/templates"
+    fallback_to_basic: true

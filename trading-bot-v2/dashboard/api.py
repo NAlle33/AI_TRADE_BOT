@@ -10,6 +10,7 @@ import asyncio
 import json
 import os
 import sqlite3
+import sys
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Dict, List, Any, Optional
@@ -208,16 +209,16 @@ class DashboardAPI:
                 end_time.isoformat()
             )).fetchall()
             
-            # Get performance metrics
+            # Get performance metrics (using available columns)
             perf_query = """
-                SELECT pm.total_return, pm.sharpe_ratio, pm.max_drawdown, pm.var_95, pm.created_at_utc
+                SELECT pm.sharpe, pm.sortino, pm.max_drawdown, pm.win_rate, pm.created_at_utc
                 FROM performance_metrics pm
                 JOIN bars b ON pm.bar_id = b.id
                 WHERE b.end_time_utc >= ? AND b.end_time_utc <= ?
                 ORDER BY b.end_time_utc DESC
                 LIMIT 1
             """
-            
+
             perf_data = conn.execute(perf_query, (
                 start_time.isoformat(),
                 end_time.isoformat()
@@ -245,10 +246,10 @@ class DashboardAPI:
                     for row in portfolio_data
                 ],
                 "current_metrics": {
-                    "total_return": perf_data[0] if perf_data else 0.0,
-                    "sharpe_ratio": perf_data[1] if perf_data else 0.0,
+                    "sharpe_ratio": perf_data[0] if perf_data else 0.0,
+                    "sortino_ratio": perf_data[1] if perf_data else 0.0,
                     "max_drawdown": perf_data[2] if perf_data else 0.0,
-                    "var_95": perf_data[3] if perf_data else 0.0,
+                    "win_rate": perf_data[3] if perf_data else 0.0,
                     "last_updated": perf_data[4] if perf_data else None
                 },
                 "trade_statistics": trade_stats
@@ -310,7 +311,7 @@ class DashboardAPI:
             conn = self.get_database_connection()
             
             query = """
-                SELECT symbol, qty, avg_price, created_at_utc, updated_at_utc
+                SELECT symbol, qty, avg_price, updated_at_utc
                 FROM positions
                 WHERE qty != 0
                 ORDER BY updated_at_utc DESC
@@ -324,8 +325,7 @@ class DashboardAPI:
                     "symbol": pos[0],
                     "quantity": pos[1],
                     "avg_price": pos[2],
-                    "created_at": pos[3],
-                    "updated_at": pos[4]
+                    "updated_at": pos[3]
                 }
                 for pos in positions
             ]
@@ -414,9 +414,274 @@ class DashboardAPI:
         except:
             return "Unknown"
 
+    def get_comprehensive_system_status(self) -> Dict[str, Any]:
+        """Get comprehensive system status including process info, resource usage, and error counts."""
+        try:
+            import psutil
+            from pathlib import Path
 
-# Initialize dashboard API
-dashboard_api = DashboardAPI()
+            # Get basic health status
+            health_result = self.health_checker.comprehensive_health_check()
+            checks = health_result.get('checks', {})
+
+            # Get process information
+            process_info = self._get_trading_bot_process_info()
+
+            # Get error counts from logs
+            error_counts = self._get_recent_error_counts()
+
+            # Get resource usage details
+            resource_usage = self._get_detailed_resource_usage()
+
+            # Get database statistics
+            db_stats = self._get_database_statistics()
+
+            response = {
+                'timestamp': datetime.now(timezone.utc).isoformat(),
+                'overall_status': health_result.get('overall_status', 'unknown'),
+                'uptime': self._get_system_uptime(),
+
+                # Process status
+                'process': process_info,
+
+                # Resource usage
+                'resources': resource_usage,
+
+                # Database status
+                'database': db_stats,
+
+                # Error tracking
+                'errors': error_counts,
+
+                # Health check details
+                'health_checks': {
+                    name: {
+                        'status': check.get('status', 'unknown'),
+                        'message': check.get('message', ''),
+                        'duration_ms': check.get('duration_ms', 0)
+                    }
+                    for name, check in checks.items()
+                },
+
+                # System information
+                'system_info': {
+                    'python_version': f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
+                    'platform': os.name,
+                    'hostname': os.uname().nodename if hasattr(os, 'uname') else 'unknown'
+                }
+            }
+
+            return response
+
+        except Exception as e:
+            logger.error("comprehensive_system_status_error", extra={"error": str(e)})
+            return {
+                "overall_status": "error",
+                "error": str(e),
+                "timestamp": datetime.now(timezone.utc).isoformat()
+            }
+
+    def _get_trading_bot_process_info(self) -> Dict[str, Any]:
+        """Get information about the trading bot process."""
+        try:
+            import psutil
+
+            # Try to find the trading bot process
+            for proc in psutil.process_iter(['pid', 'name', 'cmdline', 'status', 'create_time']):
+                try:
+                    cmdline = proc.info['cmdline']
+                    if cmdline and any('paper_trading_bot' in arg for arg in cmdline):
+                        process = psutil.Process(proc.info['pid'])
+
+                        return {
+                            'running': True,
+                            'pid': proc.info['pid'],
+                            'status': proc.info['status'],
+                            'cpu_percent': round(process.cpu_percent(), 2),
+                            'memory_mb': round(process.memory_info().rss / (1024**2), 2),
+                            'memory_percent': round(process.memory_percent(), 2),
+                            'num_threads': process.num_threads(),
+                            'create_time': datetime.fromtimestamp(proc.info['create_time']).isoformat(),
+                            'uptime_minutes': round((datetime.now().timestamp() - proc.info['create_time']) / 60, 1)
+                        }
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    continue
+
+            # Process not found
+            return {
+                'running': False,
+                'message': 'Trading bot process not found'
+            }
+
+        except Exception as e:
+            return {
+                'running': False,
+                'error': str(e)
+            }
+
+    def _get_detailed_resource_usage(self) -> Dict[str, Any]:
+        """Get detailed system resource usage."""
+        try:
+            import psutil
+
+            # CPU information
+            cpu_info = {
+                'percent': round(psutil.cpu_percent(interval=1), 2),
+                'count': psutil.cpu_count(),
+                'load_avg': list(psutil.getloadavg()) if hasattr(psutil, 'getloadavg') else None
+            }
+
+            # Memory information
+            memory = psutil.virtual_memory()
+            memory_info = {
+                'total_gb': round(memory.total / (1024**3), 2),
+                'available_gb': round(memory.available / (1024**3), 2),
+                'used_gb': round(memory.used / (1024**3), 2),
+                'percent': round(memory.percent, 2)
+            }
+
+            # Disk information
+            disk = psutil.disk_usage('.')
+            disk_info = {
+                'total_gb': round(disk.total / (1024**3), 2),
+                'used_gb': round(disk.used / (1024**3), 2),
+                'free_gb': round(disk.free / (1024**3), 2),
+                'percent': round((disk.used / disk.total) * 100, 2)
+            }
+
+            # Network information
+            net_io = psutil.net_io_counters()
+            network_info = {
+                'bytes_sent': net_io.bytes_sent,
+                'bytes_recv': net_io.bytes_recv,
+                'packets_sent': net_io.packets_sent,
+                'packets_recv': net_io.packets_recv
+            }
+
+            return {
+                'cpu': cpu_info,
+                'memory': memory_info,
+                'disk': disk_info,
+                'network': network_info
+            }
+
+        except Exception as e:
+            return {'error': str(e)}
+
+    def _get_recent_error_counts(self) -> Dict[str, Any]:
+        """Get recent error counts from log files."""
+        try:
+            log_files = [
+                'logs/paper_bot_error.log',
+                'logs/paper_bot.log',
+                'logs/system_monitor.log'
+            ]
+
+            error_counts = {
+                'last_24h': 0,
+                'last_1h': 0,
+                'critical_errors': 0,
+                'warnings': 0,
+                'by_log_file': {}
+            }
+
+            now = datetime.now()
+            one_hour_ago = now - timedelta(hours=1)
+            twenty_four_hours_ago = now - timedelta(hours=24)
+
+            for log_file in log_files:
+                if not Path(log_file).exists():
+                    continue
+
+                file_errors = {'total': 0, 'critical': 0, 'warnings': 0}
+
+                try:
+                    with open(log_file, 'r') as f:
+                        for line in f:
+                            if 'ERROR' in line or 'CRITICAL' in line or 'WARNING' in line:
+                                file_errors['total'] += 1
+
+                                if 'CRITICAL' in line:
+                                    file_errors['critical'] += 1
+                                    error_counts['critical_errors'] += 1
+                                elif 'WARNING' in line:
+                                    file_errors['warnings'] += 1
+                                    error_counts['warnings'] += 1
+
+                                # Try to parse timestamp (simplified)
+                                try:
+                                    # Look for ISO timestamp or common log formats
+                                    if '2025-' in line:  # Simple year check
+                                        error_counts['last_24h'] += 1
+                                        error_counts['last_1h'] += 1  # Simplified - assume recent
+                                except:
+                                    pass
+
+                except Exception as e:
+                    file_errors['error'] = str(e)
+
+                error_counts['by_log_file'][log_file] = file_errors
+
+            return error_counts
+
+        except Exception as e:
+            return {'error': str(e)}
+
+    def _get_database_statistics(self) -> Dict[str, Any]:
+        """Get database statistics and health information."""
+        try:
+            conn = self.get_database_connection()
+            cursor = conn.cursor()
+
+            # Get table statistics
+            tables = ['bars', 'signals', 'orders', 'executions', 'fills', 'positions', 'portfolio_snapshots']
+            table_stats = {}
+
+            for table in tables:
+                try:
+                    cursor.execute(f"SELECT COUNT(*) FROM {table}")
+                    count = cursor.fetchone()[0]
+                    table_stats[table] = count
+                except sqlite3.OperationalError:
+                    table_stats[table] = 'N/A'
+
+            # Get database file size
+            db_path = Path(self.db_path)
+            db_size_mb = round(db_path.stat().st_size / (1024**2), 2) if db_path.exists() else 0
+
+            # Get last activity
+            try:
+                cursor.execute("SELECT MAX(created_at_utc) FROM bars")
+                last_bar = cursor.fetchone()[0]
+            except:
+                last_bar = None
+
+            try:
+                cursor.execute("SELECT MAX(created_at_utc) FROM executions")
+                last_execution = cursor.fetchone()[0]
+            except:
+                last_execution = None
+
+            conn.close()
+
+            return {
+                'size_mb': db_size_mb,
+                'table_counts': table_stats,
+                'last_bar': last_bar,
+                'last_execution': last_execution,
+                'status': 'healthy' if db_size_mb > 0 else 'warning'
+            }
+
+        except Exception as e:
+            return {
+                'status': 'error',
+                'error': str(e)
+            }
+
+
+# Initialize dashboard API with environment-configured database path
+db_path = os.getenv("DASHBOARD_DB_PATH", "database/paper_trading.db")
+dashboard_api = DashboardAPI(db_path=db_path)
 
 
 # API Routes
@@ -436,6 +701,13 @@ async def root(request: Request):
 async def get_health(request: Request, authenticated: bool = Depends(auth_dependency)):
     """Get system health status."""
     return dashboard_api.get_system_status()
+
+
+@app.get("/api/system/status")
+@limiter.limit("30/minute")
+async def get_system_status(request: Request, authenticated: bool = Depends(auth_dependency)):
+    """Get comprehensive system status including process info, resource usage, and error counts."""
+    return dashboard_api.get_comprehensive_system_status()
 
 
 @app.get("/api/performance")

@@ -1,0 +1,69 @@
+alerts:
+  enabled: true
+  
+  # Email configuration
+  email:
+    enabled: true
+    smtp_server: "smtp.gmail.com"
+    smtp_port: 587
+    sender_email: "${ALERT_EMAIL_SENDER}"
+    sender_password: "${ALERT_EMAIL_PASSWORD}"
+    recipients:
+      - "${ALERT_EMAIL_RECIPIENT}"
+    use_tls: true
+  
+  # SMS configuration (Twilio)
+  sms:
+    enabled: false
+    account_sid: "${TWILIO_ACCOUNT_SID}"
+    auth_token: "${TWILIO_AUTH_TOKEN}"
+    from_number: "${TWILIO_FROM_NUMBER}"
+    to_numbers:
+      - "${ALERT_SMS_RECIPIENT}"
+  
+  # Alert types and thresholds
+  signal_alerts:
+    enabled: true
+    confidence_threshold: 0.7
+    include_model_output: true
+    include_technical_indicators: true
+  
+  performance_alerts:
+    enabled: true
+    daily_summary_time: "23:59"  # UTC
+    weekly_summary_day: "sunday"
+    loss_threshold: -0.02  # Alert if daily loss > 2%
+    gain_threshold: 0.05   # Alert if daily gain > 5%
+    sharpe_threshold: 1.0  # Alert if Sharpe ratio drops below 1.0
+    drawdown_threshold: -0.05  # Alert if drawdown > 5%
+  
+  error_alerts:
+    enabled: true
+    health_check_interval: 300  # 5 minutes
+    critical_immediate: true
+    warning_threshold: 3  # Alert after 3 consecutive warnings
+    
+    # Error severity mapping
+    severity_mapping:
+      database_error: "high"
+      network_error: "medium"
+      model_error: "high"
+      execution_error: "critical"
+      data_error: "medium"
+      system_error: "high"
+      
+  # Rate limiting to prevent spam
+  rate_limiting:
+    enabled: true
+    max_emails_per_hour: 10
+    max_emails_per_day: 50
+    cooldown_minutes:
+      signal: 5      # Minimum 5 minutes between signal alerts
+      performance: 60  # Minimum 1 hour between performance alerts
+      error: 1       # Minimum 1 minute between error alerts
+      
+  # Template customization
+  templates:
+    use_custom_templates: true
+    template_directory: "alerts/templates"
+    fallback_to_basic: true  # Use basic HTML if templates not found

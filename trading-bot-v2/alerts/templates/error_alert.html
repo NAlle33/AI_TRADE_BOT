@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>System Error Alert</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 700px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background-color: white;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+        }
+        .header {
+            {% if severity == 'critical' %}
+                background: linear-gradient(135deg, #dc3545 0%, #721c24 100%);
+            {% elif severity == 'high' %}
+                background: linear-gradient(135deg, #fd7e14 0%, #dc3545 100%);
+            {% elif severity == 'medium' %}
+                background: linear-gradient(135deg, #ffc107 0%, #fd7e14 100%);
+            {% else %}
+                background: linear-gradient(135deg, #17a2b8 0%, #007bff 100%);
+            {% endif %}
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+        .header h1 {
+            margin: 0;
+            font-size: 28px;
+            font-weight: 300;
+        }
+        .severity-badge {
+            display: inline-block;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: bold;
+            text-transform: uppercase;
+            margin-top: 10px;
+            {% if severity == 'critical' %}
+                background-color: rgba(255, 255, 255, 0.2);
+                border: 2px solid rgba(255, 255, 255, 0.5);
+            {% elif severity == 'high' %}
+                background-color: rgba(255, 255, 255, 0.2);
+                border: 2px solid rgba(255, 255, 255, 0.5);
+            {% elif severity == 'medium' %}
+                background-color: rgba(0, 0, 0, 0.1);
+                border: 2px solid rgba(0, 0, 0, 0.2);
+                color: #333;
+            {% else %}
+                background-color: rgba(255, 255, 255, 0.2);
+                border: 2px solid rgba(255, 255, 255, 0.5);
+            {% endif %}
+        }
+        .content {
+            padding: 30px;
+        }
+        .error-card {
+            {% if severity == 'critical' %}
+                background: linear-gradient(135deg, #f8d7da 0%, #f5c6cb 100%);
+                border-left: 5px solid #dc3545;
+            {% elif severity == 'high' %}
+                background: linear-gradient(135deg, #ffeaa7 0%, #fdcb6e 100%);
+                border-left: 5px solid #fd7e14;
+            {% elif severity == 'medium' %}
+                background: linear-gradient(135deg, #fff3cd 0%, #ffeaa7 100%);
+                border-left: 5px solid #ffc107;
+            {% else %}
+                background: linear-gradient(135deg, #d1ecf1 0%, #bee5eb 100%);
+                border-left: 5px solid #17a2b8;
+            {% endif %}
+            border-radius: 8px;
+            padding: 25px;
+            margin: 20px 0;
+        }
+        .error-type {
+            font-size: 24px;
+            font-weight: bold;
+            {% if severity == 'critical' %}
+                color: #721c24;
+            {% elif severity == 'high' %}
+                color: #dc3545;
+            {% elif severity == 'medium' %}
+                color: #856404;
+            {% else %}
+                color: #0c5460;
+            {% endif %}
+            margin-bottom: 15px;
+        }
+        .error-message {
+            font-size: 16px;
+            color: #495057;
+            background-color: white;
+            padding: 15px;
+            border-radius: 6px;
+            border: 1px solid #dee2e6;
+            margin: 15px 0;
+        }
+        .details-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }
+        .detail-item {
+            background-color: white;
+            padding: 15px;
+            border-radius: 6px;
+            border: 1px solid #dee2e6;
+        }
+        .detail-label {
+            font-size: 12px;
+            color: #6c757d;
+            text-transform: uppercase;
+            margin-bottom: 5px;
+            font-weight: 600;
+        }
+        .detail-value {
+            font-size: 14px;
+            font-weight: bold;
+            color: #495057;
+            word-break: break-all;
+        }
+        .stack-trace {
+            background-color: #f8f9fa;
+            border-radius: 6px;
+            padding: 20px;
+            margin: 20px 0;
+            border: 1px solid #dee2e6;
+        }
+        .stack-trace h3 {
+            margin-top: 0;
+            color: #495057;
+            font-size: 16px;
+        }
+        .stack-trace pre {
+            background-color: #343a40;
+            color: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+            line-height: 1.4;
+            margin: 0;
+        }
+        .system-status {
+            background-color: #f8f9fa;
+            border-radius: 6px;
+            padding: 20px;
+            margin: 20px 0;
+            border: 1px solid #dee2e6;
+        }
+        .system-status h3 {
+            margin-top: 0;
+            color: #495057;
+        }
+        .status-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid #dee2e6;
+        }
+        .status-item:last-child {
+            border-bottom: none;
+        }
+        .recommendations {
+            background-color: #e7f3ff;
+            border-radius: 6px;
+            padding: 20px;
+            margin: 20px 0;
+            border-left: 4px solid #007bff;
+        }
+        .recommendations h3 {
+            margin-top: 0;
+            color: #0056b3;
+        }
+        .recommendation-item {
+            margin: 10px 0;
+            padding-left: 20px;
+            position: relative;
+        }
+        .recommendation-item:before {
+            content: "💡";
+            position: absolute;
+            left: 0;
+        }
+        .footer {
+            background-color: #f8f9fa;
+            padding: 20px;
+            text-align: center;
+            color: #6c757d;
+            font-size: 14px;
+        }
+        .timestamp {
+            color: #6c757d;
+            font-size: 14px;
+            text-align: center;
+            margin-top: 20px;
+        }
+        .urgent-notice {
+            background-color: #721c24;
+            color: white;
+            padding: 15px;
+            text-align: center;
+            font-weight: bold;
+            margin: 20px 0;
+            border-radius: 6px;
+        }
+        
+        @media (max-width: 600px) {
+            body {
+                padding: 10px;
+            }
+            .content {
+                padding: 20px;
+            }
+            .details-grid {
+                grid-template-columns: 1fr;
+            }
+            .status-item {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🚨 System Error Alert</h1>
+            <div class="severity-badge">{{ severity }} Severity</div>
+        </div>
+        
+        <div class="content">
+            {% if severity == 'critical' %}
+            <div class="urgent-notice">
+                ⚠️ CRITICAL ERROR - IMMEDIATE ATTENTION REQUIRED ⚠️
+            </div>
+            {% endif %}
+            
+            <div class="error-card">
+                <div class="error-type">{{ error_type }}</div>
+                <div class="error-message">{{ message }}</div>
+            </div>
+            
+            <div class="details-grid">
+                <div class="detail-item">
+                    <div class="detail-label">Severity Level</div>
+                    <div class="detail-value">{{ severity|title }}</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">Timestamp</div>
+                    <div class="detail-value">{{ formatted_timestamp or timestamp }}</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">Correlation ID</div>
+                    <div class="detail-value">{{ correlation_id or 'N/A' }}</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">Error Type</div>
+                    <div class="detail-value">{{ error_type }}</div>
+                </div>
+                {% if logger_name %}
+                <div class="detail-item">
+                    <div class="detail-label">Logger</div>
+                    <div class="detail-value">{{ logger_name }}</div>
+                </div>
+                {% endif %}
+                {% if module %}
+                <div class="detail-item">
+                    <div class="detail-label">Module</div>
+                    <div class="detail-value">{{ module }}</div>
+                </div>
+                {% endif %}
+                {% if function %}
+                <div class="detail-item">
+                    <div class="detail-label">Function</div>
+                    <div class="detail-value">{{ function }}</div>
+                </div>
+                {% endif %}
+                {% if line_number %}
+                <div class="detail-item">
+                    <div class="detail-label">Line Number</div>
+                    <div class="detail-value">{{ line_number }}</div>
+                </div>
+                {% endif %}
+                {% if exception_type %}
+                <div class="detail-item">
+                    <div class="detail-label">Exception Type</div>
+                    <div class="detail-value">{{ exception_type }}</div>
+                </div>
+                {% endif %}
+                {% if exception_message %}
+                <div class="detail-item">
+                    <div class="detail-label">Exception Message</div>
+                    <div class="detail-value">{{ exception_message }}</div>
+                </div>
+                {% endif %}
+            </div>
+            
+            {% if system_status %}
+            <div class="system-status">
+                <h3>📊 System Status Snapshot</h3>
+                {% for key, value in system_status.items() %}
+                <div class="status-item">
+                    <span>{{ key|title|replace('_', ' ') }}</span>
+                    <span><strong>{{ value }}</strong></span>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+            
+            {% if stack_trace %}
+            <div class="stack-trace">
+                <h3>🔍 Stack Trace</h3>
+                <pre>{{ stack_trace }}</pre>
+            </div>
+            {% endif %}
+            
+            <div class="recommendations">
+                <h3>🛠️ Recommended Actions</h3>
+                {% if recommended_actions %}
+                    {% for action in recommended_actions %}
+                    <div class="recommendation-item">{{ action }}</div>
+                    {% endfor %}
+                {% else %}
+                    {% if severity == 'critical' %}
+                    <div class="recommendation-item">Immediately check system status and stop trading if necessary</div>
+                    <div class="recommendation-item">Review system logs for additional context</div>
+                    <div class="recommendation-item">Contact system administrator if issue persists</div>
+                    <div class="recommendation-item">Consider activating backup systems</div>
+                    {% elif severity == 'high' %}
+                    <div class="recommendation-item">Monitor system closely for additional errors</div>
+                    <div class="recommendation-item">Review recent system changes or deployments</div>
+                    <div class="recommendation-item">Check system resources (CPU, memory, disk)</div>
+                    <div class="recommendation-item">Consider reducing trading activity temporarily</div>
+                    {% elif severity == 'medium' %}
+                    <div class="recommendation-item">Monitor error frequency and patterns</div>
+                    <div class="recommendation-item">Review system logs for related issues</div>
+                    <div class="recommendation-item">Schedule maintenance if errors persist</div>
+                    {% else %}
+                    <div class="recommendation-item">Log the issue for future reference</div>
+                    <div class="recommendation-item">Monitor for pattern of similar errors</div>
+                    <div class="recommendation-item">No immediate action required</div>
+                    {% endif %}
+                {% endif %}
+            </div>
+            
+            <div class="timestamp">
+                Alert generated at {{ formatted_timestamp or timestamp }}
+            </div>
+        </div>
+        
+        <div class="footer">
+            <p>This is an automated error alert from your AI Trading Bot</p>
+            <p>🔧 System monitoring is active | 📞 Contact support if needed</p>
+        </div>
+    </div>
+</body>
+</html>

@@ -41,14 +41,82 @@ production:
       sharpe_ratio_min: 1.5
       win_rate_min: 0.55
       daily_loss_max: 0.03
-    
-    alerts:
-      - type: "email"
-        recipients: ["trader@example.com"]
-      - type: "telegram"
-        chat_id: "123456789"
-      - type: "webhook"
-        url: "https://hooks.slack.com/..."
+
+  # Alert system configuration (production settings)
+  alerts:
+    enabled: true
+
+    # Email configuration
+    email:
+      enabled: true
+      smtp_server: "smtp.gmail.com"
+      smtp_port: 587
+      sender_email: "${ALERT_EMAIL_SENDER}"
+      sender_password: "${ALERT_EMAIL_PASSWORD}"
+      recipients:
+        - "${ALERT_EMAIL_RECIPIENT}"
+        - "risk-management@company.com"
+        - "trading-team@company.com"
+      use_tls: true
+
+    # SMS configuration (Twilio) - enabled for production
+    sms:
+      enabled: true
+      account_sid: "${TWILIO_ACCOUNT_SID}"
+      auth_token: "${TWILIO_AUTH_TOKEN}"
+      from_number: "${TWILIO_FROM_NUMBER}"
+      to_numbers:
+        - "${ALERT_SMS_RECIPIENT}"
+        - "+1234567891"  # Backup number
+
+    # Signal alerts - strict settings for production
+    signal_alerts:
+      enabled: true
+      confidence_threshold: 0.8  # Higher threshold for production
+      include_model_output: true
+      include_technical_indicators: true
+
+    # Performance alerts
+    performance_alerts:
+      enabled: true
+      daily_summary_time: "23:59"  # End of day UTC
+      weekly_summary_day: "sunday"
+      loss_threshold: -0.01  # Alert if daily loss > 1% (strict)
+      gain_threshold: 0.05   # Alert if daily gain > 5%
+      sharpe_threshold: 1.2  # Higher threshold for production
+      drawdown_threshold: -0.03  # Alert if drawdown > 3% (strict)
+
+    # Error alerts
+    error_alerts:
+      enabled: true
+      health_check_interval: 180  # 3 minutes (more frequent)
+      critical_immediate: true
+      warning_threshold: 3  # Standard threshold
+
+      # Error severity mapping
+      severity_mapping:
+        database_error: "critical"  # More severe in production
+        network_error: "high"
+        model_error: "critical"
+        execution_error: "critical"
+        data_error: "high"
+        system_error: "critical"
+
+    # Rate limiting to prevent spam
+    rate_limiting:
+      enabled: true
+      max_emails_per_hour: 8   # Lower limit for production
+      max_emails_per_day: 50
+      cooldown_minutes:
+        signal: 10     # Longer cooldown for production
+        performance: 60
+        error: 5
+
+    # Template customization
+    templates:
+      use_custom_templates: true
+      template_directory: "alerts/templates"
+      fallback_to_basic: true
   
   # Backtesting
   backtest:

@@ -9,9 +9,15 @@ from datetime import datetime, timedelta, timezone
 class ReplayMarketDataProvider:
     def __init__(self, symbol: str, duration_minutes: int = 600, start_price: float = 50000.0, step: float = 10.0, start_time_utc: str = "2024-01-01T00:00:00+00:00"):
         self.symbol = symbol
-        self.duration_minutes = duration_minutes
+        # Handle None duration_minutes
+        self.duration_minutes = duration_minutes if duration_minutes is not None else 600
         self.start_price = start_price
         self.step = step
+
+        # Handle None, empty string, or non-string start_time_utc
+        if start_time_utc is None or not isinstance(start_time_utc, str) or not start_time_utc.strip():
+            start_time_utc = "2024-01-01T00:00:00+00:00"
+
         # Parse start_time_utc ISO string
         self.start_dt = datetime.fromisoformat(start_time_utc)
         if self.start_dt.tzinfo is None:
@@ -24,6 +30,9 @@ class ReplayMarketDataProvider:
         return
 
     def stream(self) -> Iterable[Dict[str, Any]]:
+        if self.duration_minutes is None:
+            return
+
         ts = self.start_dt
         price = self.start_price
         for i in range(self.duration_minutes):

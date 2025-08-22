@@ -7,6 +7,7 @@ This module provides health monitoring for:
 - Disk space and system resources
 - Last processed bar age and pipeline health
 - Process monitoring and alerting
+- Alert integration for system failures
 """
 from __future__ import annotations
 
@@ -14,12 +15,17 @@ import os
 import sqlite3
 import shutil
 import psutil
-from typing import Dict, Any, Optional, Callable
+from typing import Dict, Any, Optional, Callable, TYPE_CHECKING
 from datetime import datetime, timezone, timedelta
 from dataclasses import dataclass
 from enum import Enum
+from collections import defaultdict
 
 from utils.logging.trade_logger import get_logger
+
+# Avoid circular imports
+if TYPE_CHECKING:
+    from alerts.alert_manager import AlertManager
 
 
 class HealthStatus(Enum):
@@ -46,6 +52,8 @@ class HealthChecker:
 
     Provides checks for all critical system components and can be used
     for monitoring dashboards, alerting, and automated recovery.
+
+    Now includes alert integration for system failures and warnings.
     """
 
     def __init__(
@@ -54,10 +62,12 @@ class HealthChecker:
         min_free_disk_gb: float = 1.0,
         max_bar_age_minutes: int = 300,  # 5 hours (4h bar + 1h buffer)
         max_cpu_percent: float = 80.0,
-        max_memory_percent: float = 80.0
+        max_memory_percent: float = 80.0,
+        alert_manager: Optional['AlertManager'] = None,
+        alert_config: Optional[Dict[str, Any]] = None
     ):
         """
-        Initialize health checker with thresholds.
+        Initialize health checker with thresholds and alert integration.
 
         Args:
             db_path: Path to SQLite database for DB health checks
@@ -65,6 +75,8 @@ class HealthChecker:
             max_bar_age_minutes: Maximum age of last processed bar in minutes
             max_cpu_percent: Maximum CPU usage percentage
             max_memory_percent: Maximum memory usage percentage
+            alert_manager: AlertManager instance for sending alerts
+            alert_config: Alert configuration for health checks
         """
         self.db_path = db_path
         self.min_free_disk_gb = min_free_disk_gb
@@ -72,11 +84,24 @@ class HealthChecker:
         self.max_cpu_percent = max_cpu_percent
         self.max_memory_percent = max_memory_percent
 
+        # Alert integration
+        self.alert_manager = alert_manager
+        self.alert_config = alert_config or {}
+        self.warning_counts = defaultdict(int)
+        self.last_alert_times = {}
+
+        # Alert configuration
+        self.critical_immediate = self.alert_config.get('critical_immediate', True)
+        self.warning_threshold = self.alert_config.get('warning_threshold', 3)
+        self.alert_cooldown_minutes = self.alert_config.get('alert_cooldown_minutes', 30)
+
         self.logger = get_logger()
 
     def check_all(self) -> Dict[str, HealthCheckResult]:
         """
         Run all health checks and return comprehensive status.
+
+        Now includes alert processing for critical issues and warning tracking.
 
         Returns:
             Dictionary mapping check names to HealthCheckResult objects
@@ -102,7 +127,191 @@ class HealthChecker:
                     check_duration_ms=0.0
                 )
 
+        # Process alerts based on results
+        if self.alert_manager:
+            self._process_health_alerts(results)
+
         return results
+
+    def _process_health_alerts(self, results: Dict[str, HealthCheckResult]) -> None:
+        """
+        Process health check results and send alerts based on status and thresholds.
+
+        Args:
+            results: Dictionary of health check results
+        """
+        import asyncio
+        from alerts.alert_manager import Alert, AlertType, AlertPriority
+
+        current_time = datetime.now(timezone.utc)
+
+        for check_name, result in results.items():
+            # Handle critical alerts immediately
+            if result.status == HealthStatus.CRITICAL and self.critical_immediate:
+                if self._should_send_alert(check_name, result.status, current_time):
+                    alert = self._create_health_alert(check_name, result, AlertPriority.CRITICAL)
+                    asyncio.create_task(self.alert_manager.send_alert(alert))
+                    self._update_alert_tracking(check_name, current_time)
+                    self.logger.critical(f"Critical health alert sent for {check_name}: {result.message}")
+
+            # Handle warning alerts with threshold tracking
+            elif result.status == HealthStatus.WARNING:
+                self.warning_counts[check_name] += 1
+
+                # Send alert if warning threshold exceeded
+                if self.warning_counts[check_name] >= self.warning_threshold:
+                    if self._should_send_alert(check_name, result.status, current_time):
+                        alert = self._create_health_alert(check_name, result, AlertPriority.HIGH)
+                        asyncio.create_task(self.alert_manager.send_alert(alert))
+                        self._update_alert_tracking(check_name, current_time)
+                        self.warning_counts[check_name] = 0  # Reset counter after alert
+                        self.logger.warning(f"Warning threshold alert sent for {check_name}: {result.message}")
+
+            # Reset warning count for healthy checks
+            elif result.status == HealthStatus.HEALTHY:
+                if check_name in self.warning_counts:
+                    self.warning_counts[check_name] = 0
+
+    def _should_send_alert(self, check_name: str, status: HealthStatus, current_time: datetime) -> bool:
+        """
+        Check if an alert should be sent based on cooldown periods.
+
+        Args:
+            check_name: Name of the health check
+            status: Current health status
+            current_time: Current timestamp
+
+        Returns:
+            bool: True if alert should be sent
+        """
+        alert_key = f"{check_name}_{status.value}"
+        last_alert_time = self.last_alert_times.get(alert_key)
+
+        if not last_alert_time:
+            return True
+
+        time_since_last = (current_time - last_alert_time).total_seconds() / 60
+        return time_since_last >= self.alert_cooldown_minutes
+
+    def _update_alert_tracking(self, check_name: str, current_time: datetime) -> None:
+        """
+        Update alert tracking timestamps.
+
+        Args:
+            check_name: Name of the health check
+            current_time: Current timestamp
+        """
+        # Update for both warning and critical to prevent spam
+        for status in [HealthStatus.WARNING, HealthStatus.CRITICAL]:
+            alert_key = f"{check_name}_{status.value}"
+            self.last_alert_times[alert_key] = current_time
+
+    def _create_health_alert(self, check_name: str, result: HealthCheckResult, priority: AlertPriority) -> 'Alert':
+        """
+        Create a health alert from check results.
+
+        Args:
+            check_name: Name of the health check
+            result: Health check result
+            priority: Alert priority
+
+        Returns:
+            Alert: Configured alert object
+        """
+        from alerts.alert_manager import Alert, AlertType
+
+        # Create detailed error data for the alert
+        error_data = {
+            'check_name': check_name,
+            'status': result.status.value,
+            'message': result.message,
+            'details': result.details,
+            'timestamp': result.timestamp,
+            'check_duration_ms': result.check_duration_ms,
+            'error_type': f"Health Check: {check_name.replace('_', ' ').title()}",
+            'severity': priority.value,
+            'system_status': self._get_system_status_snapshot(),
+            'recommended_actions': self._get_recommended_actions(check_name, result.status)
+        }
+
+        return Alert(
+            alert_type=AlertType.ERROR,
+            priority=priority,
+            title=f"System Health Alert: {check_name.replace('_', ' ').title()}",
+            message=result.message,
+            details=error_data,
+            timestamp=result.timestamp,
+            correlation_id=f"HEALTH-{check_name.upper()}-{result.timestamp.strftime('%Y%m%d-%H%M%S')}"
+        )
+
+    def _get_system_status_snapshot(self) -> Dict[str, Any]:
+        """
+        Get a snapshot of current system status for alert context.
+
+        Returns:
+            Dict containing system status information
+        """
+        try:
+            # Get basic system info without triggering full health checks
+            cpu_percent = psutil.cpu_percent(interval=1)
+            memory = psutil.virtual_memory()
+            disk = shutil.disk_usage(".")
+
+            return {
+                'cpu_percent': round(cpu_percent, 1),
+                'memory_percent': round(memory.percent, 1),
+                'memory_available_gb': round(memory.available / (1024**3), 2),
+                'disk_free_gb': round(disk.free / (1024**3), 2),
+                'timestamp': datetime.now(timezone.utc).isoformat()
+            }
+        except Exception as e:
+            return {'error': f"Failed to get system snapshot: {str(e)}"}
+
+    def _get_recommended_actions(self, check_name: str, status: HealthStatus) -> List[str]:
+        """
+        Get recommended actions based on the failed health check.
+
+        Args:
+            check_name: Name of the health check
+            status: Health status
+
+        Returns:
+            List of recommended action strings
+        """
+        actions = {
+            'disk_space': [
+                "Check disk usage with 'df -h'",
+                "Clean up log files and temporary data",
+                "Consider expanding storage capacity",
+                "Monitor disk usage trends"
+            ],
+            'system_resources': [
+                "Check running processes with 'top' or 'htop'",
+                "Identify memory-intensive processes",
+                "Consider restarting the trading bot",
+                "Monitor system resource trends"
+            ],
+            'database_connectivity': [
+                "Check database file permissions",
+                "Verify database is not corrupted",
+                "Check for database locks",
+                "Consider database maintenance"
+            ],
+            'last_bar_age': [
+                "Check data feed connectivity",
+                "Verify market hours and trading schedule",
+                "Check for data processing errors",
+                "Review data ingestion logs"
+            ],
+            'process_health': [
+                "Monitor process resource usage",
+                "Check for memory leaks",
+                "Review application logs for errors",
+                "Consider process restart if needed"
+            ]
+        }
+
+        return actions.get(check_name, ["Review system logs", "Contact system administrator"])
 
     def _check_disk_space_internal(self, path: str = ".") -> HealthCheckResult:
         """Check available disk space"""
@@ -446,7 +655,7 @@ class HealthChecker:
 
         report = [
             f"=== Paper Trading System Health Report ===",
-            f"Overall Status: {overall_status.value.upper()}",
+            f"Overall Status: {overall_status.upper()}",  # overall_status is already a string
             f"Timestamp: {datetime.now(timezone.utc).isoformat()}",
             ""
         ]

@@ -13,6 +13,7 @@ import asyncio
 import signal
 import sys
 import time
+import uuid
 from pathlib import Path
 from datetime import timezone, datetime
 import yaml
@@ -42,12 +43,21 @@ from scheduler.bar_processor import BarProcessor
 from utils.logging.trade_logger import get_logger
 from utils.time_provider import SystemTimeProvider
 from utils.health.checks import HealthChecker
+from utils.integrated_health_monitor import IntegratedHealthMonitor
+from utils.environment_loader import get_environment_loader
 from config.security_config import config_manager
+from config.environment_manager import get_environment_manager
 from monitoring.production_monitor import get_production_monitor
 from database.connection_pool import shutdown_connection_pool
 
-CONFIG_PATH = Path('trading-bot-v2/config/paper_trading_config.yaml')
-SCHEMA_PATH = Path('trading-bot-v2/database/schema.sql')
+# Alert system imports
+from alerts.config_loader import load_alert_config
+from alerts.alert_manager import AlertManager
+from alerts.error_monitor import ErrorMonitor
+from alerts.performance_scheduler import PerformanceScheduler
+
+CONFIG_PATH = Path('config/paper_trading_config.yaml')
+SCHEMA_PATH = Path('database/schema.sql')
 
 
 class AsyncPaperTradingBot:
@@ -64,6 +74,10 @@ class AsyncPaperTradingBot:
     def __init__(self, config_path: Path = CONFIG_PATH):
         self.config_path = config_path
         self.config = None
+
+        # Load environment variables early, before any other initialization
+        self._load_environment()
+
         self.logger = get_logger()
 
         # Core components
@@ -73,16 +87,37 @@ class AsyncPaperTradingBot:
         self.aggregator = None
         self.client = None
         self.health_checker = None
+        self.integrated_health_monitor = None
         self.monitor = None
+
+        # Alert system components
+        self.alert_manager = None
+        self.error_monitor = None
+        self.performance_scheduler = None
 
         # Async coordination
         self.shutdown_event = asyncio.Event()
         self.running = False
 
-        # Error tracking
+        # Error tracking with correlation
         self.error_count = 0
         self.last_error_time = None
+        self.session_id = str(uuid.uuid4())[:8]  # Short session identifier
         self.max_errors_per_hour = 10
+
+    def _load_environment(self) -> None:
+        """Load environment variables early in initialization process"""
+        try:
+            # Use the environment loader to ensure .env file is loaded
+            env_loader = get_environment_loader()
+
+            # Log successful environment loading
+            if hasattr(env_loader, 'loaded_vars') and env_loader.loaded_vars:
+                print(f"Loaded {len(env_loader.loaded_vars)} environment variables from .env file")
+
+        except Exception as e:
+            print(f"Warning: Failed to load environment variables: {e}")
+            # Continue execution as environment variables might be set by other means
 
         # Production configuration
         self.security_config = config_manager.get_security_config()
@@ -98,13 +133,16 @@ class AsyncPaperTradingBot:
         
         # Initialize database
         await self._initialize_database()
-        
+
+        # Initialize alert system (before trading components that need it)
+        await self._initialize_alert_system()
+
         # Initialize trading components
         await self._initialize_trading_components()
-        
+
         # Initialize data pipeline
         await self._initialize_data_pipeline(**kwargs)
-        
+
         # Initialize scheduler
         await self._initialize_scheduler()
 
@@ -114,10 +152,18 @@ class AsyncPaperTradingBot:
         # Initialize production monitoring
         await self._initialize_production_monitoring()
 
+        # Initialize performance scheduler (after all components are ready)
+        await self._initialize_performance_scheduler()
+
         # Perform state recovery
         await self._perform_state_recovery()
 
-        self.logger.info("async_paper_trading_bot_initialized")
+        self.logger.info("async_paper_trading_bot_initialized", extra={"extra": {
+            "session_id": self.session_id,
+            "symbol": self.config['symbol'],
+            "timeframe": self.config['timeframe'],
+            "initial_capital": self.config['initial_capital']
+        }})
 
     async def run(self) -> None:
         """Run the async paper trading bot"""
@@ -131,7 +177,9 @@ class AsyncPaperTradingBot:
             # Start scheduler
             await self.scheduler.start()
 
-            # Start health monitoring
+            # Start integrated health monitoring
+            if self.integrated_health_monitor:
+                await self.integrated_health_monitor.start()
             health_task = asyncio.create_task(self._run_health_monitoring())
 
             # Start data streaming and processing
@@ -181,9 +229,20 @@ class AsyncPaperTradingBot:
             if self.bar_processor:
                 self.bar_processor.cleanup()
 
+            # Stop integrated health monitoring
+            if self.integrated_health_monitor:
+                await self.integrated_health_monitor.stop()
+
             # Stop production monitoring
             if self.monitor:
                 self.monitor.stop()
+
+            # Stop alert system components
+            if self.performance_scheduler:
+                await self.performance_scheduler.stop_scheduler()
+
+            if self.error_monitor:
+                self.error_monitor.stop()
 
             # Close database connection
             if self.db:
@@ -213,14 +272,20 @@ class AsyncPaperTradingBot:
                 result = await self.scheduler.process_bar(bar)
                 processing_time = time.time() - start_time
 
-                # Record performance metrics
-                if self.monitor:
-                    self.monitor.record_business_metric("bar_processing_time", processing_time)
-                    self.monitor.record_business_metric("bars_processed_total", 1)
+                # Record performance metrics with error handling
+                try:
+                    if self.monitor:
+                        self.monitor.record_business_metric("bar_processing_time", processing_time)
+                        self.monitor.record_business_metric("bars_processed_total", 1)
+                except Exception as metric_error:
+                    self.logger.warning(f"Failed to record metrics: {metric_error}")
 
                 if not result.success:
-                    if self.monitor:
-                        self.monitor.record_business_metric("bar_processing_errors", 1)
+                    try:
+                        if self.monitor:
+                            self.monitor.record_business_metric("bar_processing_errors", 1)
+                    except Exception as metric_error:
+                        self.logger.warning(f"Failed to record error metrics: {metric_error}")
                     await self._handle_processing_error(result)
                 else:
                     # Reset error count on successful processing
@@ -249,7 +314,7 @@ class AsyncPaperTradingBot:
 
                 # Log health status
                 self.logger.info("health_check_completed", extra={"extra": {
-                    "overall_status": overall_status.value,
+                    "overall_status": overall_status,  # overall_status is already a string
                     "check_count": len(health_results)
                 }})
 
@@ -384,10 +449,22 @@ class AsyncPaperTradingBot:
         if config['initial_capital'] <= 0:
             raise ValueError("initial_capital must be positive")
 
+        # Additional validation using environment manager
+        env_manager = get_environment_manager()
+        validation_result = env_manager.validate_configuration()
+
+        if validation_result['status'] == 'invalid':
+            self.logger.warning("environment_configuration_issues", extra={"extra": {
+                "issues": validation_result['issues'],
+                "warnings": validation_result.get('warnings', []),
+                "session_id": self.session_id
+            }})
+
         self.logger.info("configuration_validated", extra={"extra": {
             "symbol": config['symbol'],
             "timeframe": config['timeframe'],
-            "initial_capital": config['initial_capital']
+            "initial_capital": config['initial_capital'],
+            "session_id": self.session_id
         }})
 
     async def _initialize_database(self) -> None:
@@ -482,7 +559,10 @@ class AsyncPaperTradingBot:
             fee_bps=self.config['execution']['fee_bps']
         )
         portfolio = PaperPortfolio(initial_cash=self.config['initial_capital'])
-        accounting = PaperAccounting()
+        accounting = PaperAccounting(
+            initial_capital=self.config['initial_capital'],
+            alert_manager=self.alert_manager
+        )
         
         # Create bar processor
         self.bar_processor = BarProcessor(
@@ -518,11 +598,11 @@ class AsyncPaperTradingBot:
         use_replay = kwargs.get('use_replay', True)
         
         if use_replay:
-            # Replay mode for testing
-            duration_minutes = kwargs.get('duration_minutes', 4*60 + 5)
-            start_price = kwargs.get('start_price', 50000.0)
-            step = kwargs.get('step', 5.0)
-            start_time_utc = kwargs.get('start_time_utc', "2024-01-01T00:00:00+00:00")
+            # Replay mode for testing - handle None values properly
+            duration_minutes = kwargs.get('duration_minutes') or 4*60 + 5
+            start_price = kwargs.get('start_price') or 50000.0
+            step = kwargs.get('step') or 5.0
+            start_time_utc = kwargs.get('start_time_utc') or "2024-01-01T00:00:00+00:00"
             
             self.client = ReplayMarketDataProvider(
                 symbol=symbol,
@@ -532,12 +612,18 @@ class AsyncPaperTradingBot:
                 start_time_utc=start_time_utc
             )
         else:
-            # Live WebSocket mode
-            import os
-            api_key = os.getenv("TWELVE_DATA_API_KEY", "")
+            # Live WebSocket mode - use centralized environment management
+            env_manager = get_environment_manager()
+            api_key = env_manager.get_value("data.api_key", "")
+
+            # Fallback to direct environment variable if not in config
+            if not api_key:
+                import os
+                api_key = os.getenv("TWELVE_DATA_API_KEY", "")
+
             if not api_key:
                 self.logger.warning("TWELVE_DATA_API_KEY missing; WS may fall back to REST polling")
-            
+
             self.client = RealTimeClient(api_key=api_key)
             self.client.subscribe([symbol])
 
@@ -547,19 +633,66 @@ class AsyncPaperTradingBot:
             on_bar_close=self.bar_processor.process_bar,
             max_concurrent_bars=1,  # Process bars sequentially for paper trading
             processing_timeout_seconds=30.0,
-            enable_health_checks=True
+            enable_health_checks=True,
+            alert_manager=self.alert_manager
         )
+
+    async def _initialize_alert_system(self) -> None:
+        """Initialize the alert system components"""
+        try:
+            # Load alert configuration
+            alert_config = load_alert_config('config/alert_config.yaml')
+
+            # Initialize AlertManager
+            self.alert_manager = AlertManager(alert_config['alerts'])
+
+            # Initialize ErrorMonitor
+            error_config = alert_config['alerts'].get('error_alerts', {})
+            if error_config.get('enabled', True):
+                self.error_monitor = ErrorMonitor(self.alert_manager, error_config)
+                self.error_monitor.start()
+
+            self.logger.info("alert_system_initialized", extra={"extra": {
+                "email_enabled": self.alert_manager.email_service is not None,
+                "sms_enabled": self.alert_manager.sms_service is not None,
+                "error_monitor_enabled": self.error_monitor is not None
+            }})
+
+        except Exception as e:
+            self.logger.warning("alert_system_initialization_failed", extra={"extra": {
+                "error": str(e)
+            }})
+            # Continue without alerts rather than failing startup
+            self.alert_manager = None
+            self.error_monitor = None
 
     async def _initialize_health_checker(self) -> None:
         """Initialize the health monitoring system"""
         db_path = self.config.get('database', {}).get('path')
 
+        # Get alert configuration for health checks
+        alert_config = None
+        if self.alert_manager:
+            alert_config = self.alert_manager.config.get('error_alerts', {})
+
+        # Get health configuration from config file
+        health_config = self.config.get('health', {})
+
         self.health_checker = HealthChecker(
             db_path=db_path,
-            min_free_disk_gb=1.0,
-            max_bar_age_minutes=300,  # 5 hours (4h bar + 1h buffer)
-            max_cpu_percent=80.0,
-            max_memory_percent=80.0
+            min_free_disk_gb=health_config.get('min_free_disk_gb', 50.0),  # Default to 50GB
+            max_bar_age_minutes=health_config.get('max_bar_age_minutes', 300),  # 5 hours (4h bar + 1h buffer)
+            max_cpu_percent=health_config.get('max_cpu_percent', 80.0),
+            max_memory_percent=health_config.get('max_memory_percent', 80.0)
+        )
+
+        # Initialize integrated health monitor with alert integration
+        check_interval = health_config.get('check_interval_seconds', 300)  # 5 minutes
+        self.integrated_health_monitor = IntegratedHealthMonitor(
+            health_checker=self.health_checker,
+            alert_manager=self.alert_manager,
+            check_interval=check_interval,
+            alert_config=alert_config
         )
 
     async def _initialize_production_monitoring(self) -> None:
@@ -585,7 +718,7 @@ class AsyncPaperTradingBot:
             overall_status = self.health_checker.get_overall_health(health_results)
 
             self.logger.info("initial_health_check", extra={"extra": {
-                "overall_status": overall_status.value,
+                "overall_status": overall_status,  # overall_status is already a string
                 "check_results": {
                     name: result.status.value
                     for name, result in health_results.items()
@@ -607,6 +740,44 @@ class AsyncPaperTradingBot:
             self.logger.warning("initial_health_check_failed", extra={"extra": {
                 "error": str(e)
             }})
+
+    async def _initialize_performance_scheduler(self) -> None:
+        """Initialize the performance scheduler for automated summaries"""
+        if not self.alert_manager or not self.bar_processor:
+            self.logger.info("performance_scheduler_skipped", extra={"extra": {
+                "reason": "alert_manager or bar_processor not available"
+            }})
+            return
+
+        try:
+            # Get the accounting component from the bar processor
+            accounting = self.bar_processor.accounting
+
+            # Initialize performance scheduler
+            perf_config = self.alert_manager.config.get('performance_alerts', {})
+            if perf_config.get('enabled', True):
+                self.performance_scheduler = PerformanceScheduler(
+                    self.alert_manager,
+                    accounting,
+                    config=perf_config
+                )
+
+                # Start the scheduler
+                scheduler_started = await self.performance_scheduler.start_scheduler()
+
+                self.logger.info("performance_scheduler_initialized", extra={"extra": {
+                    "scheduler_started": scheduler_started,
+                    "daily_summary_time": perf_config.get('daily_summary_time', '23:59'),
+                    "weekly_summary_day": perf_config.get('weekly_summary_day', 'sunday')
+                }})
+            else:
+                self.logger.info("performance_scheduler_disabled")
+
+        except Exception as e:
+            self.logger.warning("performance_scheduler_initialization_failed", extra={"extra": {
+                "error": str(e)
+            }})
+            self.performance_scheduler = None
 
     async def _perform_state_recovery(self) -> None:
         """Perform system state recovery after restart"""

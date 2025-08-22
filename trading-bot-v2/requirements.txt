@@ -27,7 +27,10 @@ psutil>=5.8.0
 fastapi>=0.68.0
 uvicorn>=0.15.0
 jinja2>=3.0.0
+premailer>=3.10.0
+twilio>=8.0.0
 python-multipart>=0.0.5
+apscheduler>=3.10.0
 # Security and performance dependencies
 slowapi>=0.1.5
 redis>=4.0.0
